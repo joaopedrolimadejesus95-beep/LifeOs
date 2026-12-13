@@ -7,20 +7,42 @@ import '@/global.css';
 
 import { Platform } from 'react-native';
 
+/**
+ * Paleta do Ritmo: tons calmos, sem vermelho de alerta.
+ * - accent: ação principal
+ * - foco / corpo / consistencia: as 3 barras de evolução
+ * - energiaAlta / energiaMedia / energiaBaixa: modos do dia
+ */
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
+    text: '#1B1D22',
+    background: '#F7F6F2',
+    backgroundElement: '#FFFFFF',
+    backgroundSelected: '#ECEAE3',
+    textSecondary: '#6B6F78',
+    accent: '#4F6BED',
+    accentSoft: '#E4E9FD',
+    foco: '#6C63FF',
+    corpo: '#2BA88B',
+    consistencia: '#E0A33B',
+    energiaAlta: '#2BA88B',
+    energiaMedia: '#E0A33B',
+    energiaBaixa: '#8C8FA3',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
+    text: '#F2F1EC',
+    background: '#121317',
+    backgroundElement: '#1C1E24',
+    backgroundSelected: '#272A31',
+    textSecondary: '#A3A7B0',
+    accent: '#7C93F5',
+    accentSoft: '#232A45',
+    foco: '#8F88FF',
+    corpo: '#45C4A5',
+    consistencia: '#F0BC5E',
+    energiaAlta: '#45C4A5',
+    energiaMedia: '#F0BC5E',
+    energiaBaixa: '#9EA1B5',
   },
 } as const;
 

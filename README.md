@@ -1,56 +1,45 @@
-# Welcome to your Expo app 👋
+# Ritmo
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+App mobile de rotina adaptativa: estudos e treinos que se ajustam ao trabalho e à energia do dia.
+Plano completo: veja `plano_app_rotina.md` (artefato da conversa).
 
-## Get started
+## Stack
+Expo (React Native + TypeScript) · Expo Router · Zustand · TanStack Query · Supabase · (futuro) Gemini API, Resend, Spotify, Health Connect
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
+## Rodar
 ```bash
-npm run reset-project
+npm install
+npx expo start        # abra no Expo Go (Android/iOS) ou pressione "w" para web
+```
+Sem Supabase configurado, use **"Explorar sem conta (demonstração)"** na tela de login.
+
+## Configurar o Supabase
+1. Crie um projeto em https://supabase.com (plano gratuito).
+2. **SQL Editor** → cole e rode `supabase/migrations/0001_esquema_inicial.sql`.
+3. Copie `.env.example` para `.env` e preencha `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_ANON_KEY` (Project Settings → API).
+4. **Login com Google:** Authentication → Providers → Google (Client ID/Secret do Google Cloud Console).
+   Em Authentication → URL Configuration, adicione `ritmo://**` às *Redirect URLs*
+   (no Expo Go adicione também `exp://**`).
+
+## Estrutura
+```
+src/app/            telas (Expo Router)
+  (tabs)/           Hoje · Conversar · Semana · Progresso
+  foco.tsx          tela de Foco (modal, timer calmo)
+  login.tsx
+src/components/     Tela, Cartao, Botao, abas
+src/stores/auth.ts  sessão / login com Google / modo demo
+src/lib/supabase.ts cliente Supabase
+src/types/          tipos de domínio
+supabase/migrations esquema do banco com RLS
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Fases
+- [x] Fase 0 — Fundação
+- [ ] Fase 1 — Núcleo da rotina
+- [ ] Fase 2 — Chat com IA
+- [ ] Fase 3 — Evolução
+- [ ] Fase 4 — Moodle, Classroom, Calendar
+- [ ] Fase 5 — Spotify e Saúde
+- [ ] Fase 6 — E-mails
+- [ ] Fase 7 — Polimento
