@@ -1,0 +1,404 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
+import { create } from 'zustand';
+
+import {
+  calcularJanelaLivre,
+  dataLocalISO,
+  definirModoDia,
+  gerarBlocosDoDia,
+  horaDeMinutos,
+  minutosDeHora,
+} from '@/lib/motor';
+import type {
+  Bloco,
+  Dia,
+  Entrega,
+  JanelaTrabalho,
+  Materia,
+  NivelEnergia,
+  Treino,
+} from '@/types/dominio';
+
+const CHAVE_STORAGE = 'ritmo_estado_v1';
+
+type DadosPersistidos = {
+  janelas: JanelaTrabalho[];
+  treinos: Treino[];
+  materias: Materia[];
+  entregas: Entrega[];
+  diaAtual: Dia | null;
+  expedienteEncerradoData: string | null;
+};
+
+type EstadoRotina = DadosPersistidos & {
+  hidratado: boolean;
+  carregar: () => Promise<void>;
+  salvarJanela: (janela: Omit<JanelaTrabalho, 'id'>) => void;
+  aplicarHorarioPadraoSemana: (inicio: string, fim: string, deslocamentoMin: number, diasPesados: number[]) => void;
+  adicionarTreino: (treino: Omit<Treino, 'id'>) => void;
+  removerTreino: (id: string) => void;
+  adicionarMateria: (materia: Omit<Materia, 'id'>) => void;
+  removerMateria: (id: string) => void;
+  adicionarEntrega: (entrega: Omit<Entrega, 'id'>) => void;
+  alternarEntregaConcluida: (id: string) => void;
+  removerEntrega: (id: string) => void;
+  recalcularDiaHoje: (opcoes?: { energia?: NivelEnergia | null; fimReal?: string | null }) => void;
+  registrarFimExpediente: (energia: NivelEnergia, fimReal?: string) => void;
+  ativarDescansoPlanejado: () => void;
+  concluirBloco: (id: string) => void;
+  reduzirBloco: (id: string) => void;
+  microPassoBloco: (id: string) => void;
+  moverBloco: (id: string) => void;
+  salvarNotaBloco: (id: string, nota: string) => void;
+  carregarExemplo: () => void;
+  limparTudo: () => void;
+};
+
+function idUnico(prefixo: string): string {
+  return `${prefixo}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+async function persistir(dados: DadosPersistidos) {
+  const json = JSON.stringify(dados);
+  if (Platform.OS === 'web') {
+    try {
+      localStorage.setItem(CHAVE_STORAGE, json);
+    } catch {
+      // ignora em ambiente sem localStorage
+    }
+    return;
+  }
+  await AsyncStorage.setItem(CHAVE_STORAGE, json);
+}
+
+async function lerPersistido(): Promise<DadosPersistidos | null> {
+  try {
+    const bruto =
+      Platform.OS === 'web'
+        ? localStorage.getItem(CHAVE_STORAGE)
+        : await AsyncStorage.getItem(CHAVE_STORAGE);
+    return bruto ? (JSON.parse(bruto) as DadosPersistidos) : null;
+  } catch {
+    return null;
+  }
+}
+
+function extrairDados(s: EstadoRotina): DadosPersistidos {
+  return {
+    janelas: s.janelas,
+    treinos: s.treinos,
+    materias: s.materias,
+    entregas: s.entregas,
+    diaAtual: s.diaAtual,
+    expedienteEncerradoData: s.expedienteEncerradoData,
+  };
+}
+
+function construirDiaHoje(
+  estado: DadosPersistidos,
+  energiaOverride?: NivelEnergia | null,
+  fimRealOverride?: string | null
+): Dia {
+  const agora = new Date();
+  const hoje = dataLocalISO(agora);
+  const diaSemana = agora.getDay();
+  const janela = estado.janelas.find((j) => j.dia_semana === diaSemana);
+  const existente = estado.diaAtual?.data === hoje ? estado.diaAtual : null;
+
+  const energia = energiaOverride !== undefined ? energiaOverride : (existente?.energia ?? null);
+  const fimReal = fimRealOverride !== undefined ? fimRealOverride : null;
+
+  const { janelaLivreMin } = calcularJanelaLivre({ janela, fimReal });
+  const modo = definirModoDia(energia, janelaLivreMin, janela?.dia_pesado ?? false);
+
+  const jaConcluidos = existente?.blocos.filter((b) => b.status === 'concluido') ?? [];
+  const gerados = gerarBlocosDoDia({
+    data: hoje,
+    diaSemana,
+    modo,
+    janela,
+    fimReal,
+    treinos: estado.treinos,
+    materias: estado.materias,
+    entregas: estado.entregas,
+  });
+
+  // Mantém blocos já concluídos hoje e completa com novos pendentes até o limite de 3
+  const titulosConcluidos = new Set(jaConcluidos.map((b) => b.titulo));
+  const pendentes = gerados.filter((b) => !titulosConcluidos.has(b.titulo));
+  const blocos = [...jaConcluidos, ...pendentes].slice(0, 3);
+
+  return {
+    id: existente?.id ?? idUnico('dia'),
+    data: hoje,
+    modo,
+    energia,
+    descanso_planejado: existente?.descanso_planejado ?? false,
+    blocos,
+  };
+}
+
+const ESTADO_VAZIO: DadosPersistidos = {
+  janelas: [],
+  treinos: [],
+  materias: [],
+  entregas: [],
+  diaAtual: null,
+  expedienteEncerradoData: null,
+};
+
+export const useRotina = create<EstadoRotina>((set, get) => {
+  const atualizar = (mutador: (atual: EstadoRotina) => Partial<DadosPersistidos>) => {
+    set((atual) => {
+      const patch = mutador(atual);
+      const proximo = { ...extrairDados(atual), ...patch };
+      void persistir(proximo);
+      return patch;
+    });
+  };
+
+  return {
+    ...ESTADO_VAZIO,
+    hidratado: false,
+
+    carregar: async () => {
+      const salvo = await lerPersistido();
+      const base = salvo ?? ESTADO_VAZIO;
+      const hoje = dataLocalISO();
+      const precisaGerar = !base.diaAtual || base.diaAtual.data !== hoje;
+      const diaAtual = precisaGerar ? construirDiaHoje(base) : base.diaAtual;
+      set({ ...base, diaAtual, hidratado: true });
+    },
+
+    salvarJanela: (janela) =>
+      atualizar((s) => {
+        const filtradas = s.janelas.filter((j) => j.dia_semana !== janela.dia_semana);
+        const janelas = [...filtradas, { ...janela, id: idUnico('jan') }];
+        const next = { ...extrairDados(s), janelas };
+        return { janelas, diaAtual: construirDiaHoje(next) };
+      }),
+
+    aplicarHorarioPadraoSemana: (inicio, fim, deslocamentoMin, diasPesados) =>
+      atualizar((s) => {
+        const janelas: JanelaTrabalho[] = [1, 2, 3, 4, 5].map((diaSemana) => ({
+          id: idUnico('jan'),
+          dia_semana: diaSemana,
+          inicio,
+          fim,
+          deslocamento_min: deslocamentoMin,
+          dia_pesado: diasPesados.includes(diaSemana),
+        }));
+        const next = { ...extrairDados(s), janelas };
+        return { janelas, diaAtual: construirDiaHoje(next) };
+      }),
+
+    adicionarTreino: (treino) =>
+      atualizar((s) => {
+        const treinos = [...s.treinos, { ...treino, id: idUnico('trn') }];
+        const next = { ...extrairDados(s), treinos };
+        return { treinos, diaAtual: construirDiaHoje(next) };
+      }),
+
+    removerTreino: (id) =>
+      atualizar((s) => {
+        const treinos = s.treinos.filter((t) => t.id !== id);
+        const next = { ...extrairDados(s), treinos };
+        return { treinos, diaAtual: construirDiaHoje(next) };
+      }),
+
+    adicionarMateria: (materia) =>
+      atualizar((s) => {
+        const materias = [...s.materias, { ...materia, id: idUnico('mat') }];
+        const next = { ...extrairDados(s), materias };
+        return { materias, diaAtual: construirDiaHoje(next) };
+      }),
+
+    removerMateria: (id) =>
+      atualizar((s) => {
+        const materias = s.materias.filter((m) => m.id !== id);
+        const next = { ...extrairDados(s), materias };
+        return { materias, diaAtual: construirDiaHoje(next) };
+      }),
+
+    adicionarEntrega: (entrega) =>
+      atualizar((s) => {
+        const entregas = [...s.entregas, { ...entrega, id: idUnico('ent') }];
+        const next = { ...extrairDados(s), entregas };
+        return { entregas, diaAtual: construirDiaHoje(next) };
+      }),
+
+    alternarEntregaConcluida: (id) =>
+      atualizar((s) => {
+        const entregas = s.entregas.map((e) =>
+          e.id === id ? { ...e, concluida: !e.concluida } : e
+        );
+        const next = { ...extrairDados(s), entregas };
+        return { entregas, diaAtual: construirDiaHoje(next) };
+      }),
+
+    removerEntrega: (id) =>
+      atualizar((s) => {
+        const entregas = s.entregas.filter((e) => e.id !== id);
+        const next = { ...extrairDados(s), entregas };
+        return { entregas, diaAtual: construirDiaHoje(next) };
+      }),
+
+    recalcularDiaHoje: (opcoes) =>
+      atualizar((s) => ({
+        diaAtual: construirDiaHoje(extrairDados(s), opcoes?.energia, opcoes?.fimReal),
+      })),
+
+    registrarFimExpediente: (energia, fimReal) =>
+      atualizar((s) => {
+        const agora = new Date();
+        const horaAtual = horaDeMinutos(agora.getHours() * 60 + agora.getMinutes());
+        const fim = fimReal ?? horaAtual;
+        return {
+          expedienteEncerradoData: dataLocalISO(agora),
+          diaAtual: construirDiaHoje(extrairDados(s), energia, fim),
+        };
+      }),
+
+    ativarDescansoPlanejado: () =>
+      atualizar((s) => {
+        const hoje = dataLocalISO();
+        const atual = s.diaAtual?.data === hoje ? s.diaAtual : construirDiaHoje(extrairDados(s));
+        const descanso: Bloco = {
+          id: idUnico('desc'),
+          tipo: 'descanso',
+          versao: 'completa',
+          titulo: 'Descanso planejado (conta como vitória)',
+          inicio: null,
+          duracao_min: 0,
+          status: 'concluido',
+          nota: null,
+        };
+        return {
+          diaAtual: {
+            ...atual,
+            descanso_planejado: true,
+            blocos: [descanso],
+          },
+        };
+      }),
+
+    concluirBloco: (id) =>
+      atualizar((s) => {
+        if (!s.diaAtual) return {};
+        const blocos = s.diaAtual.blocos.map((b) =>
+          b.id === id ? { ...b, status: 'concluido' as const } : b
+        );
+        return { diaAtual: { ...s.diaAtual, blocos } };
+      }),
+
+    reduzirBloco: (id) =>
+      atualizar((s) => {
+        if (!s.diaAtual) return {};
+        const blocos = s.diaAtual.blocos.map((b) => {
+          if (b.id !== id) return b;
+          const novaDuracao = Math.max(10, Math.min(25, Math.round(b.duracao_min / 2)));
+          return {
+            ...b,
+            versao: 'express' as const,
+            duracao_min: novaDuracao,
+            titulo: b.titulo.includes('(express)') ? b.titulo : `${b.titulo} (express)`,
+          };
+        });
+        return { diaAtual: { ...s.diaAtual, blocos } };
+      }),
+
+    microPassoBloco: (id) =>
+      atualizar((s) => {
+        if (!s.diaAtual) return {};
+        const blocos = s.diaAtual.blocos.map((b) => {
+          if (b.id !== id) return b;
+          return {
+            ...b,
+            versao: 'micro' as const,
+            duracao_min: 5,
+            titulo: `Micro-passo: ${b.titulo.replace(/^Micro-passo:\s*/i, '')}`,
+          };
+        });
+        return { diaAtual: { ...s.diaAtual, blocos } };
+      }),
+
+    moverBloco: (id) =>
+      atualizar((s) => {
+        if (!s.diaAtual) return {};
+        const blocos = s.diaAtual.blocos.map((b) =>
+          b.id === id ? { ...b, status: 'movido' as const } : b
+        );
+        return { diaAtual: { ...s.diaAtual, blocos } };
+      }),
+
+    salvarNotaBloco: (id, nota) =>
+      atualizar((s) => {
+        if (!s.diaAtual) return {};
+        const blocos = s.diaAtual.blocos.map((b) => (b.id === id ? { ...b, nota } : b));
+        return { diaAtual: { ...s.diaAtual, blocos } };
+      }),
+
+    carregarExemplo: () =>
+      atualizar(() => {
+        const agora = new Date();
+        const amanha = new Date(agora.getTime() + 24 * 60 * 60 * 1000).toISOString();
+        const base: DadosPersistidos = {
+          janelas: [1, 2, 3, 4, 5].map((d) => ({
+            id: idUnico('jan'),
+            dia_semana: d,
+            inicio: '09:00',
+            fim: '18:00',
+            deslocamento_min: 30,
+            dia_pesado: d === 2 || d === 4,
+          })),
+          treinos: [
+            {
+              id: idUnico('trn'),
+              nome: 'Treino A · Superiores',
+              duracao_completa: 50,
+              duracao_express: 20,
+              dias_semana: [1, 3, 5],
+            },
+            {
+              id: idUnico('trn'),
+              nome: 'Treino B · Inferiores & Core',
+              duracao_completa: 50,
+              duracao_express: 20,
+              dias_semana: [0, 2, 4, 6],
+            },
+          ],
+          materias: [
+            { id: idUnico('mat'), nome: 'Cálculo II', prioridade: 3 },
+            { id: idUnico('mat'), nome: 'Estrutura de Dados', prioridade: 2 },
+          ],
+          entregas: [
+            {
+              id: idUnico('ent'),
+              titulo: 'Lista 3 de Cálculo (Moodle)',
+              prazo: amanha,
+              concluida: false,
+            },
+          ],
+          diaAtual: null,
+          expedienteEncerradoData: null,
+        };
+        const diaAtual = construirDiaHoje(base);
+        return { ...base, diaAtual };
+      }),
+
+    limparTudo: () =>
+      atualizar(() => ({
+        ...ESTADO_VAZIO,
+        diaAtual: construirDiaHoje(ESTADO_VAZIO),
+      })),
+  };
+});
+
+export function buscarBlocoPorId(id?: string): Bloco | undefined {
+  if (!id) return undefined;
+  return useRotina.getState().diaAtual?.blocos.find((b) => b.id === id);
+}
+
+// Re-export utilitário para evitar import extra nas telas
+export { minutosDeHora };

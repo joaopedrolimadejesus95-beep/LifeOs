@@ -1,61 +1,125 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Botao } from '@/components/cartao';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useRotina } from '@/stores/rotina';
 
-const DURACAO_MIN = 25;
-
-/** Prévia do timer calmo: barra suave, sem segundos correndo na tela */
+/** Timer calmo: barra suave sem segundos correndo, com nota rápida de onde parou */
 export default function FocoScreen() {
   const tema = useTheme();
+  const { blocoId } = useLocalSearchParams<{ blocoId?: string }>();
+  const { diaAtual, concluirBloco, salvarNotaBloco } = useRotina();
+
+  const bloco = diaAtual?.blocos.find((b) => b.id === blocoId);
+  const duracaoMin = bloco?.duracao_min && bloco.duracao_min > 0 ? bloco.duracao_min : 25;
+  const titulo = bloco?.titulo ?? 'Sessão de foco';
+  const tipoRotulo = bloco ? `BLOCO DE ${bloco.tipo.toUpperCase()}` : 'BLOCO DE FOCO';
+
   const [rodando, setRodando] = useState(false);
   const [decorrido, setDecorrido] = useState(0); // segundos
+  const [nota, setNota] = useState(bloco?.nota ?? '');
 
   useEffect(() => {
     if (!rodando) return;
-    const id = setInterval(() => setDecorrido((s) => Math.min(s + 1, DURACAO_MIN * 60)), 1000);
+    const totalSeg = duracaoMin * 60;
+    const id = setInterval(() => setDecorrido((s) => Math.min(s + 1, totalSeg)), 1000);
     return () => clearInterval(id);
-  }, [rodando]);
+  }, [rodando, duracaoMin]);
 
-  const progresso = decorrido / (DURACAO_MIN * 60);
-  const minutosRestantes = Math.ceil(DURACAO_MIN - decorrido / 60);
+  const progresso = decorrido / (duracaoMin * 60);
+  const minutosRestantes = Math.max(1, Math.ceil(duracaoMin - decorrido / 60));
+
+  const finalizarBloco = () => {
+    if (bloco) {
+      if (nota.trim()) salvarNotaBloco(bloco.id, nota.trim());
+      concluirBloco(bloco.id);
+    }
+    router.back();
+  };
+
+  const voltar = () => {
+    if (bloco && nota.trim() !== (bloco.nota ?? '')) {
+      salvarNotaBloco(bloco.id, nota.trim());
+    }
+    router.back();
+  };
 
   return (
     <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]}>
-      <View style={styles.centro}>
-        <ThemedText type="small" themeColor="textSecondary">
-          BLOCO DE ESTUDO · PRÉVIA
-        </ThemedText>
-        <ThemedText style={styles.objetivo}>Revisar o capítulo 3</ThemedText>
+      <KeyboardAvoidingView
+        style={styles.flex1}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={styles.centro}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {tipoRotulo}
+          </ThemedText>
+          <ThemedText style={styles.objetivo}>{titulo}</ThemedText>
 
-        <View style={[styles.trilho, { backgroundColor: tema.backgroundSelected }]}>
-          <View
-            style={[styles.preenchimento, { backgroundColor: tema.foco, width: `${progresso * 100}%` }]}
+          <View style={[styles.trilho, { backgroundColor: tema.backgroundSelected }]}>
+            <View
+              style={[
+                styles.preenchimento,
+                {
+                  backgroundColor: bloco?.tipo === 'treino' ? tema.corpo : tema.foco,
+                  width: `${progresso * 100}%`,
+                },
+              ]}
+            />
+          </View>
+          <ThemedText themeColor="textSecondary">
+            {progresso >= 1 ? 'Bloco concluído 🎉' : `cerca de ${minutosRestantes} min`}
+          </ThemedText>
+
+          <TextInput
+            value={nota}
+            onChangeText={setNota}
+            placeholder="Nota rápida: onde parei ou como foi..."
+            placeholderTextColor={tema.textSecondary}
+            multiline
+            style={[
+              styles.nota,
+              {
+                backgroundColor: tema.backgroundElement,
+                color: tema.text,
+                borderColor: tema.backgroundSelected,
+              },
+            ]}
           />
         </View>
-        <ThemedText themeColor="textSecondary">
-          {progresso >= 1 ? 'Bloco concluído 🎉' : `cerca de ${minutosRestantes} min`}
-        </ThemedText>
-      </View>
 
-      <View style={styles.acoes}>
-        <Botao rotulo={rodando ? 'Pausar' : 'Começar'} onPress={() => setRodando((r) => !r)} />
-        <Botao rotulo="Voltar" variante="secundario" onPress={() => router.back()} />
-      </View>
+        <View style={styles.acoes}>
+          <Botao rotulo={rodando ? 'Pausar' : 'Começar'} onPress={() => setRodando((r) => !r)} />
+          {bloco ? (
+            <Botao rotulo="✓ Concluir bloco" variante="secundario" onPress={finalizarBloco} />
+          ) : null}
+          <Botao rotulo="Voltar" variante="secundario" onPress={voltar} />
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  raiz: { flex: 1, padding: Spacing.four, justifyContent: 'space-between' },
+  raiz: { flex: 1, padding: Spacing.four },
+  flex1: { flex: 1, justifyContent: 'space-between' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: Spacing.three },
   objetivo: { fontSize: 26, lineHeight: 32, fontWeight: 700, textAlign: 'center' },
-  trilho: { width: '100%', height: 14, borderRadius: 7, overflow: 'hidden', marginTop: Spacing.four },
+  trilho: { width: '100%', height: 14, borderRadius: 7, overflow: 'hidden', marginTop: Spacing.two },
   preenchimento: { height: '100%', borderRadius: 7 },
+  nota: {
+    width: '100%',
+    minHeight: 72,
+    borderWidth: 1,
+    borderRadius: Spacing.three,
+    padding: Spacing.three,
+    fontSize: 15,
+    marginTop: Spacing.three,
+    textAlignVertical: 'top',
+  },
   acoes: { gap: Spacing.two },
 });

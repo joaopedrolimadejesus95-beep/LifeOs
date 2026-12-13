@@ -5,6 +5,7 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 
 import { useAuth, useLogado } from '@/stores/auth';
+import { useRotina } from '@/stores/rotina';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -15,8 +16,12 @@ export default function RootLayout() {
   const iniciar = useAuth((s) => s.iniciar);
   const carregando = useAuth((s) => s.carregando);
   const logado = useLogado();
+  const carregarRotina = useRotina((s) => s.carregar);
 
   useEffect(() => iniciar(), [iniciar]);
+  useEffect(() => {
+    void carregarRotina();
+  }, [carregarRotina]);
 
   useEffect(() => {
     if (!carregando) SplashScreen.hideAsync();
