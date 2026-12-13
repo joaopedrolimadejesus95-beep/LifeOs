@@ -7,13 +7,14 @@ import { Botao } from '@/components/cartao';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { abrirPlaylistSpotify } from '@/lib/spotify';
 import { useRotina } from '@/stores/rotina';
 
 /** Timer calmo: barra suave sem segundos correndo, com nota rápida de onde parou */
 export default function FocoScreen() {
   const tema = useTheme();
   const { blocoId } = useLocalSearchParams<{ blocoId?: string }>();
-  const { diaAtual, concluirBloco, salvarNotaBloco } = useRotina();
+  const { diaAtual, integracoes, concluirBloco, salvarNotaBloco } = useRotina();
 
   const bloco = diaAtual?.blocos.find((b) => b.id === blocoId);
   const duracaoMin = bloco?.duracao_min && bloco.duracao_min > 0 ? bloco.duracao_min : 25;
@@ -94,6 +95,11 @@ export default function FocoScreen() {
 
         <View style={styles.acoes}>
           <Botao rotulo={rodando ? 'Pausar' : 'Começar'} onPress={() => setRodando((r) => !r)} />
+          <Botao
+            rotulo="🎵 Abrir playlist no Spotify"
+            variante="secundario"
+            onPress={() => void abrirPlaylistSpotify(bloco?.tipo ?? 'estudo', integracoes.spotify)}
+          />
           {bloco ? (
             <Botao rotulo="✓ Concluir bloco" variante="secundario" onPress={finalizarBloco} />
           ) : null}

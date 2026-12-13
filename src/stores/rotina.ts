@@ -11,6 +11,8 @@ import {
   minutosDeHora,
 } from '@/lib/motor';
 import { gerarEventosParaBloco, type EventoXpLocal } from '@/lib/evolucao';
+import type { EventoIcal } from '@/lib/ical';
+import { SPOTIFY_PADRAO, type ConfigSpotify } from '@/lib/spotify';
 import type {
   Bloco,
   Dia,
@@ -23,6 +25,17 @@ import type {
 
 const CHAVE_STORAGE = 'ritmo_estado_v1';
 
+export type ConfigIntegracoes = {
+  moodleIcalUrl: string;
+  spotify: ConfigSpotify;
+  emailResumo: {
+    ativo: boolean;
+    horario: string;
+    destino: string;
+    semanalDomingo: boolean;
+  };
+};
+
 type DadosPersistidos = {
   janelas: JanelaTrabalho[];
   treinos: Treino[];
@@ -32,6 +45,7 @@ type DadosPersistidos = {
   expedienteEncerradoData: string | null;
   eventosXp: EventoXpLocal[];
   preferencias: string[];
+  integracoes: ConfigIntegracoes;
 };
 
 type EstadoRotina = DadosPersistidos & {
@@ -56,6 +70,8 @@ type EstadoRotina = DadosPersistidos & {
   salvarNotaBloco: (id: string, nota: string) => void;
   carregarExemplo: () => void;
   adicionarPreferencia: (texto: string) => void;
+  atualizarIntegracoes: (patch: Partial<ConfigIntegracoes>) => void;
+  importarEntregasIcal: (eventos: EventoIcal[]) => number;
   limparTudo: () => void;
 };
 
@@ -88,6 +104,17 @@ async function lerPersistido(): Promise<DadosPersistidos | null> {
   }
 }
 
+const INTEGRACOES_PADRAO: ConfigIntegracoes = {
+  moodleIcalUrl: '',
+  spotify: SPOTIFY_PADRAO,
+  emailResumo: {
+    ativo: true,
+    horario: '07:30',
+    destino: '',
+    semanalDomingo: true,
+  },
+};
+
 function extrairDados(s: EstadoRotina): DadosPersistidos {
   return {
     janelas: s.janelas,
@@ -98,6 +125,7 @@ function extrairDados(s: EstadoRotina): DadosPersistidos {
     expedienteEncerradoData: s.expedienteEncerradoData,
     eventosXp: s.eventosXp ?? [],
     preferencias: s.preferencias ?? [],
+    integracoes: s.integracoes ?? INTEGRACOES_PADRAO,
   };
 }
 
@@ -154,6 +182,7 @@ const ESTADO_VAZIO: DadosPersistidos = {
   expedienteEncerradoData: null,
   eventosXp: [],
   preferencias: [],
+  integracoes: INTEGRACOES_PADRAO,
 };
 
 export const useRotina = create<EstadoRotina>((set, get) => {
@@ -428,6 +457,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           expedienteEncerradoData: null,
           eventosXp: [],
           preferencias: [],
+          integracoes: INTEGRACOES_PADRAO,
         };
         const diaAtual = construirDiaHoje(base);
         return { ...base, diaAtual };
@@ -437,6 +467,41 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       atualizar((s) => ({
         preferencias: [...(s.preferencias ?? []), texto.trim()].filter(Boolean),
       })),
+
+    atualizarIntegracoes: (patch) =>
+      atualizar((s) => ({
+        integracoes: { ...(s.integracoes ?? INTEGRACOES_PADRAO), ...patch },
+      })),
+
+    importarEntregasIcal: (eventos) => {
+      const agora = Date.now();
+      const atuais = get().entregas;
+      const titulosAtuais = new Set(atuais.map((e) => `${e.titulo}|${e.prazo ?? ''}`));
+      const novas: Entrega[] = [];
+
+      for (const ev of eventos) {
+        const ts = new Date(ev.inicioISO).getTime();
+        if (ts < agora - 12 * 60 * 60 * 1000) continue; // ignora eventos muito antigos
+        const chave = `${ev.titulo}|${ev.inicioISO}`;
+        if (titulosAtuais.has(chave)) continue;
+        titulosAtuais.add(chave);
+        novas.push({
+          id: idUnico('ical'),
+          titulo: ev.titulo,
+          prazo: ev.inicioISO,
+          concluida: false,
+        });
+      }
+
+      if (novas.length > 0) {
+        atualizar((s) => {
+          const entregas = [...s.entregas, ...novas];
+          const next = { ...extrairDados(s), entregas };
+          return { entregas, diaAtual: construirDiaHoje(next) };
+        });
+      }
+      return novas.length;
+    },
 
     limparTudo: () =>
       atualizar(() => ({

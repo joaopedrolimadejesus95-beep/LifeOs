@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
@@ -367,6 +368,12 @@ export default function SemanaScreen() {
         </View>
         <Botao rotulo="Adicionar entrega" variante="secundario" onPress={criarEntrega} />
       </Cartao>
+
+      <Botao
+        rotulo="⚙️ Integrações, Spotify e E-mail"
+        variante="secundario"
+        onPress={() => router.push('/integracoes')}
+      />
 
       {!vazio ? (
         <Botao rotulo="Limpar tudo (recomeçar)" variante="secundario" onPress={limparTudo} />

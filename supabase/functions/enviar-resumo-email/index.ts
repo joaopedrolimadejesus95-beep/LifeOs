@@ -1,0 +1,105 @@
+// Supabase Edge Function: enviar-resumo-email
+// Deploy: supabase functions deploy enviar-resumo-email
+// Segredo necessário: supabase secrets set RESEND_API_KEY=re_...
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
+type BlocoResumo = {
+  titulo: string;
+  inicio?: string | null;
+  duracao_min: number;
+};
+
+type PayloadEmail = {
+  para: string;
+  nome?: string;
+  tipo: 'diario' | 'semanal';
+  modo?: string;
+  trabalhoResumo?: string;
+  blocos?: BlocoResumo[];
+  sequenciaDias?: number;
+  diasMantidosSemana?: number;
+};
+
+function montarHtmlDiario(p: PayloadEmail): string {
+  const itens = (p.blocos ?? [])
+    .map(
+      (b) =>
+        `<li style="margin:8px 0;color:#1B1D22;"><strong>${b.inicio ? `${b.inicio} · ` : ''}${b.titulo}</strong> <span style="color:#6B6F78;">(${b.duracao_min} min)</span></li>`
+    )
+    .join('');
+
+  return `
+  <div style="font-family:Inter,Arial,sans-serif;background:#F7F6F2;padding:24px;">
+    <div style="max-width:480px;margin:0 auto;background:#FFFFFF;border-radius:16px;padding:24px;">
+      <p style="margin:0 0 4px;color:#6B6F78;font-size:13px;">RITMO · BRIEFING DIÁRIO</p>
+      <h1 style="margin:0 0 12px;color:#1B1D22;font-size:22px;">Bom dia${p.nome ? `, ${p.nome}` : ''}!</h1>
+      <p style="margin:0 0 16px;color:#6B6F78;font-size:14px;">${p.trabalhoResumo ?? 'Dia pronto para começar.'} · Modo sugerido: <strong>${p.modo ?? 'Padrão'}</strong></p>
+      <div style="background:#F7F6F2;border-radius:12px;padding:16px;margin-bottom:16px;">
+        <p style="margin:0 0 8px;font-weight:700;color:#1B1D22;font-size:14px;">Seus blocos de hoje</p>
+        <ul style="margin:0;padding-left:18px;">${itens || '<li style="color:#6B6F78;">Nenhum bloco pendente.</li>'}</ul>
+      </div>
+      <p style="margin:0 0 16px;color:#6B6F78;font-size:13px;">🔥 Sequência ativa: <strong>${p.sequenciaDias ?? 0} dia(s)</strong></p>
+      <a href="ritmo://" style="display:inline-block;background:#4F6BED;color:#FFFFFF;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;font-size:14px;">Ajustar dia no Ritmo</a>
+    </div>
+  </div>`;
+}
+
+function montarHtmlSemanal(p: PayloadEmail): string {
+  return `
+  <div style="font-family:Inter,Arial,sans-serif;background:#F7F6F2;padding:24px;">
+    <div style="max-width:480px;margin:0 auto;background:#FFFFFF;border-radius:16px;padding:24px;">
+      <p style="margin:0 0 4px;color:#6B6F78;font-size:13px;">RITMO · RESUMO DA SEMANA</p>
+      <h1 style="margin:0 0 12px;color:#1B1D22;font-size:22px;">Sua semana em retrospectiva</h1>
+      <p style="margin:0 0 16px;color:#1B1D22;font-size:15px;">Você manteve o ritmo em <strong>${p.diasMantidosSemana ?? 0} de 7 dias</strong> desta semana e está com sequência de <strong>${p.sequenciaDias ?? 0} dia(s)</strong>.</p>
+      <p style="margin:0;color:#6B6F78;font-size:14px;">Lembre-se: dias cansativos no modo reduzido ou descanso planejado também são vitórias.</p>
+    </div>
+  </div>`;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  try {
+    const resendKey = Deno.env.get('RESEND_API_KEY');
+    if (!resendKey) {
+      return new Response(JSON.stringify({ error: 'RESEND_API_KEY não configurada' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const payload = (await req.json()) as PayloadEmail;
+    const html = payload.tipo === 'semanal' ? montarHtmlSemanal(payload) : montarHtmlDiario(payload);
+    const subject =
+      payload.tipo === 'semanal' ? 'Ritmo: sua semana em resumo' : 'Ritmo: seu briefing de hoje';
+
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: 'Ritmo <onboarding@resend.dev>',
+        to: [payload.para],
+        subject,
+        html,
+      }),
+    });
+
+    const body = await res.json();
+    return new Response(JSON.stringify(body), {
+      status: res.ok ? 200 : 400,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ error: String(err) }), {
+      status: 500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
+});
