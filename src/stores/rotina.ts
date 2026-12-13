@@ -10,6 +10,7 @@ import {
   horaDeMinutos,
   minutosDeHora,
 } from '@/lib/motor';
+import { gerarEventosParaBloco, type EventoXpLocal } from '@/lib/evolucao';
 import type {
   Bloco,
   Dia,
@@ -29,6 +30,8 @@ type DadosPersistidos = {
   entregas: Entrega[];
   diaAtual: Dia | null;
   expedienteEncerradoData: string | null;
+  eventosXp: EventoXpLocal[];
+  preferencias: string[];
 };
 
 type EstadoRotina = DadosPersistidos & {
@@ -52,6 +55,7 @@ type EstadoRotina = DadosPersistidos & {
   moverBloco: (id: string) => void;
   salvarNotaBloco: (id: string, nota: string) => void;
   carregarExemplo: () => void;
+  adicionarPreferencia: (texto: string) => void;
   limparTudo: () => void;
 };
 
@@ -92,6 +96,8 @@ function extrairDados(s: EstadoRotina): DadosPersistidos {
     entregas: s.entregas,
     diaAtual: s.diaAtual,
     expedienteEncerradoData: s.expedienteEncerradoData,
+    eventosXp: s.eventosXp ?? [],
+    preferencias: s.preferencias ?? [],
   };
 }
 
@@ -146,6 +152,8 @@ const ESTADO_VAZIO: DadosPersistidos = {
   entregas: [],
   diaAtual: null,
   expedienteEncerradoData: null,
+  eventosXp: [],
+  preferencias: [],
 };
 
 export const useRotina = create<EstadoRotina>((set, get) => {
@@ -230,11 +238,29 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
     alternarEntregaConcluida: (id) =>
       atualizar((s) => {
+        const alvo = s.entregas.find((e) => e.id === id);
+        const concluiuAgora = alvo && !alvo.concluida;
         const entregas = s.entregas.map((e) =>
           e.id === id ? { ...e, concluida: !e.concluida } : e
         );
         const next = { ...extrairDados(s), entregas };
-        return { entregas, diaAtual: construirDiaHoje(next) };
+        const novoEvento: EventoXpLocal[] = concluiuAgora
+          ? [
+              {
+                id: idUnico('xp'),
+                data: dataLocalISO(),
+                barra: 'foco',
+                pontos: 15,
+                motivo: `Entrega: ${alvo.titulo}`,
+                criadoEm: new Date().toISOString(),
+              },
+            ]
+          : [];
+        return {
+          entregas,
+          diaAtual: construirDiaHoje(next),
+          eventosXp: [...(s.eventosXp ?? []), ...novoEvento],
+        };
       }),
 
     removerEntrega: (id) =>
@@ -274,22 +300,40 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           status: 'concluido',
           nota: null,
         };
+        const novosEventos: EventoXpLocal[] = gerarEventosParaBloco(descanso, hoje).map((ev) => ({
+          ...ev,
+          id: idUnico('xp'),
+          criadoEm: new Date().toISOString(),
+        }));
         return {
           diaAtual: {
             ...atual,
             descanso_planejado: true,
             blocos: [descanso],
           },
+          eventosXp: [...(s.eventosXp ?? []), ...novosEventos],
         };
       }),
 
     concluirBloco: (id) =>
       atualizar((s) => {
         if (!s.diaAtual) return {};
+        const alvo = s.diaAtual.blocos.find((b) => b.id === id);
+        if (!alvo || alvo.status === 'concluido') return {};
         const blocos = s.diaAtual.blocos.map((b) =>
           b.id === id ? { ...b, status: 'concluido' as const } : b
         );
-        return { diaAtual: { ...s.diaAtual, blocos } };
+        const novosEventos: EventoXpLocal[] = gerarEventosParaBloco(alvo, s.diaAtual.data).map(
+          (ev) => ({
+            ...ev,
+            id: idUnico('xp'),
+            criadoEm: new Date().toISOString(),
+          })
+        );
+        return {
+          diaAtual: { ...s.diaAtual, blocos },
+          eventosXp: [...(s.eventosXp ?? []), ...novosEventos],
+        };
       }),
 
     reduzirBloco: (id) =>
@@ -382,10 +426,17 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           ],
           diaAtual: null,
           expedienteEncerradoData: null,
+          eventosXp: [],
+          preferencias: [],
         };
         const diaAtual = construirDiaHoje(base);
         return { ...base, diaAtual };
       }),
+
+    adicionarPreferencia: (texto) =>
+      atualizar((s) => ({
+        preferencias: [...(s.preferencias ?? []), texto.trim()].filter(Boolean),
+      })),
 
     limparTudo: () =>
       atualizar(() => ({
