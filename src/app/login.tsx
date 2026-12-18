@@ -19,7 +19,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { supabaseConfigurado } from '@/lib/supabase';
 import { useAuth } from '@/stores/auth';
 
-type ModoAuth = 'entrar' | 'cadastro' | 'codigo';
+type ModoAuth = 'entrar' | 'cadastro';
 
 export default function LoginScreen() {
   const tema = useTheme();
@@ -29,7 +29,6 @@ export default function LoginScreen() {
     limparErro,
     solicitarCodigoPorEmail,
     confirmarCadastroComCodigo,
-    entrarComCodigoEmail,
     entrarComEmail,
     entrarComGoogle,
     entrarModoDemo,
@@ -76,11 +75,9 @@ export default function LoginScreen() {
       }
 
       if (!etapaCodigo) {
-        if (modo === 'cadastro') {
-          if (nome.trim().length < 2 || senha.length < 4) {
-            await confirmarCadastroComCodigo({ nome, email, senha, codigo: '' });
-            return;
-          }
+        if (nome.trim().length < 2 || senha.length < 4) {
+          await confirmarCadastroComCodigo({ nome, email, senha, codigo: '' });
+          return;
         }
         const res = await solicitarCodigoPorEmail(email);
         if (res.enviado) {
@@ -90,11 +87,7 @@ export default function LoginScreen() {
         return;
       }
 
-      if (modo === 'cadastro') {
-        await confirmarCadastroComCodigo({ nome, email, senha, codigo });
-      } else {
-        await entrarComCodigoEmail({ email, codigo });
-      }
+      await confirmarCadastroComCodigo({ nome, email, senha, codigo });
     } finally {
       setOcupado(false);
     }
@@ -166,7 +159,6 @@ export default function LoginScreen() {
                 [
                   { id: 'entrar', rotulo: 'Entrar' },
                   { id: 'cadastro', rotulo: 'Criar conta' },
-                  { id: 'codigo', rotulo: 'Por código' },
                 ] as const
               ).map((op) => {
                 const ativo = modo === op.id;
@@ -273,17 +265,15 @@ export default function LoginScreen() {
                   style={estiloInput}
                 />
 
-                {modo !== 'codigo' ? (
-                  <TextInput
-                    value={senha}
-                    onChangeText={setSenha}
-                    placeholder="Senha (mín. 4 caracteres)"
-                    placeholderTextColor={tema.textSecondary}
-                    secureTextEntry
-                    onSubmitEditing={() => void enviarFormulario()}
-                    style={estiloInput}
-                  />
-                ) : null}
+                <TextInput
+                  value={senha}
+                  onChangeText={setSenha}
+                  placeholder="Senha (mín. 4 caracteres)"
+                  placeholderTextColor={tema.textSecondary}
+                  secureTextEntry
+                  onSubmitEditing={() => void enviarFormulario()}
+                  style={estiloInput}
+                />
 
                 {erro ? (
                   <ThemedText type="small" style={{ color: tema.consistencia }}>
@@ -292,13 +282,12 @@ export default function LoginScreen() {
                 ) : null}
 
                 <Botao
-                  icone={modo === 'codigo' ? 'mail-outline' : undefined}
                   rotulo={
                     ocupado
                       ? 'Aguarde...'
                       : modo === 'entrar'
                         ? 'Entrar'
-                        : 'Enviar código para o e-mail'
+                        : 'Criar conta'
                   }
                   desabilitado={ocupado}
                   onPress={() => void enviarFormulario()}
