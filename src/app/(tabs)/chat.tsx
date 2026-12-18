@@ -19,19 +19,34 @@ import {
   enviarParaAssistente,
   type AcaoChat,
 } from '@/lib/interpretadorChat';
+import { useRotina } from '@/stores/rotina';
 
 type Mensagem = {
   id: string;
   autor: 'usuario' | 'assistente';
   texto: string;
   acoes?: AcaoChat[];
+  origem?: 'gemini' | 'local';
   statusAcoes?: 'pendente' | 'confirmado' | 'descartado';
 };
 
-const SUGESTOES = [
+const MENSAGEM_INICIAL: Mensagem = {
+  id: 'boas_vindas',
+  autor: 'assistente',
+  texto:
+    'Oi! Me conte sua rotina ideal ou o que mudou hoje. Antes de salvar qualquer coisa, eu sempre te mostro um resumo para você confirmar.',
+};
+
+const SUGESTOES_INICIAIS = [
   'Trabalho das 8h às 17h, levo 40 min de volta, terça e quinta são pesados',
-  'Quero treinar musculação 4x na semana e estudar Cálculo II',
+  'Quero treinar musculação 4x na semana e estudar Cálculo II e Redes',
   'Hoje saio às 19h30 e tô morto',
+];
+
+const ATALHOS_DIA = [
+  'O que tenho hoje?',
+  'Hoje saio às 19h30 e tô morto',
+  'Dia caótico',
 ];
 
 export default function ChatScreen() {
@@ -39,18 +54,15 @@ export default function ChatScreen() {
   const [entrada, setEntrada] = useState('');
   const [enviando, setEnviando] = useState(false);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [mensagens, setMensagens] = useState<Mensagem[]>([
-    {
-      id: 'boas_vindas',
-      autor: 'assistente',
-      texto:
-        'Oi! Me conte sua rotina ideal ou o que mudou hoje. Antes de salvar qualquer coisa, eu sempre te mostro um resumo para você confirmar.',
-    },
-  ]);
+  const [mensagens, setMensagens] = useState<Mensagem[]>([MENSAGEM_INICIAL]);
+
+  const temRotina = useRotina(
+    (s) => s.janelas.length > 0 || s.treinos.length > 0 || s.materias.length > 0
+  );
 
   useEffect(() => {
     scrollRef.current?.scrollToEnd({ animated: true });
-  }, [mensagens.length]);
+  }, [mensagens.length, enviando]);
 
   const enviar = async (textoOpcional?: string) => {
     const texto = (textoOpcional ?? entrada).trim();
@@ -70,6 +82,7 @@ export default function ChatScreen() {
           autor: 'assistente',
           texto: resp.respostaTexto,
           acoes: resp.acoes,
+          origem: resp.origem,
           statusAcoes: resp.acoes.length > 0 ? 'pendente' : undefined,
         },
       ]);
@@ -91,15 +104,26 @@ export default function ChatScreen() {
     );
   };
 
+  const atalhos = temRotina ? ATALHOS_DIA : SUGESTOES_INICIAIS;
+
   return (
     <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]} edges={['top']}>
       <KeyboardAvoidingView
         style={styles.flex1}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.cabecalho}>
-          <ThemedText style={styles.titulo}>Conversar</ThemedText>
+          <View style={styles.linhaCabecalho}>
+            <ThemedText style={styles.titulo}>Conversar</ThemedText>
+            {mensagens.length > 1 ? (
+              <Pressable onPress={() => setMensagens([MENSAGEM_INICIAL])} hitSlop={8}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Limpar
+                </ThemedText>
+              </Pressable>
+            ) : null}
+          </View>
           <ThemedText themeColor="textSecondary">
-            Cadastre ou replaneje sua rotina falando naturalmente
+            Cadastre, consulte ou replaneje sua rotina falando naturalmente
           </ThemedText>
         </View>
 
@@ -107,9 +131,9 @@ export default function ChatScreen() {
           {mensagens.length === 1 ? (
             <View style={styles.sugestoesBox}>
               <ThemedText type="small" themeColor="textSecondary">
-                Toque para testar um exemplo:
+                Toque para testar:
               </ThemedText>
-              {SUGESTOES.map((sug) => (
+              {atalhos.map((sug) => (
                 <Pressable
                   key={sug}
                   onPress={() => void enviar(sug)}
@@ -174,6 +198,14 @@ export default function ChatScreen() {
               </View>
             );
           })}
+
+          {enviando ? (
+            <View style={[styles.bolhaWrap, styles.esquerda]}>
+              <View style={[styles.bolha, { backgroundColor: tema.backgroundElement }]}>
+                <ThemedText themeColor="textSecondary">Pensando...</ThemedText>
+              </View>
+            </View>
+          ) : null}
         </ScrollView>
 
         <View
@@ -221,6 +253,7 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
   },
+  linhaCabecalho: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   titulo: { fontSize: 30, lineHeight: 36, fontWeight: 700 },
   lista: {
     paddingHorizontal: Spacing.four,
