@@ -89,6 +89,7 @@ export default function HojeScreen() {
 
   const semBase =
     janelas.length === 0 && treinos.length === 0 && materias.length === 0 && entregas.length === 0;
+  const primeiroPendenteId = blocos.find((b) => b.status === 'pendente')?.id;
 
   return (
     <Tela
@@ -208,6 +209,7 @@ export default function HojeScreen() {
           <CardBloco
             key={bloco.id}
             bloco={bloco}
+            ehProximo={bloco.id === primeiroPendenteId}
             corLateral={corTipo[bloco.tipo]}
             onFocar={() => router.push({ pathname: '/foco', params: { blocoId: bloco.id } })}
             onConcluir={() => concluirBloco(bloco.id)}
@@ -248,6 +250,7 @@ export default function HojeScreen() {
 
 function CardBloco({
   bloco,
+  ehProximo,
   corLateral,
   onFocar,
   onConcluir,
@@ -257,6 +260,7 @@ function CardBloco({
   onMover,
 }: {
   bloco: Bloco;
+  ehProximo: boolean;
   corLateral: string;
   onFocar: () => void;
   onConcluir: () => void;
@@ -271,7 +275,15 @@ function CardBloco({
   const duracaoExpress = Math.max(10, Math.min(25, Math.round(bloco.duracao_min / 2)));
 
   return (
-    <Cartao corBordaLateral={corLateral} style={concluido || movido ? { opacity: 0.6 } : undefined}>
+    <Cartao
+      corBordaLateral={corLateral}
+      style={
+        concluido || movido
+          ? { opacity: 0.6 }
+          : !ehProximo && bloco.status === 'pendente'
+            ? { opacity: 0.88 }
+            : undefined
+      }>
       <View style={styles.linhaTopo}>
         <View style={styles.flex1}>
           <View style={styles.linhaIcone}>
@@ -281,6 +293,13 @@ function CardBloco({
               {bloco.duracao_min > 0 ? `${bloco.duracao_min} min` : 'Livre'}
               {bloco.versao !== 'completa' ? ` · ${bloco.versao}` : ''}
             </ThemedText>
+            {ehProximo ? (
+              <View style={[styles.pillAgora, { backgroundColor: tema.accentSoft }]}>
+                <ThemedText style={[styles.pillAgoraTexto, { color: tema.accent }]}>
+                  AGORA
+                </ThemedText>
+              </View>
+            ) : null}
           </View>
           <ThemedText
             style={[
@@ -309,21 +328,28 @@ function CardBloco({
 
       {bloco.status === 'pendente' ? (
         <View style={styles.acoesBloco}>
-          <Botao icone="play" rotulo="Iniciar foco" onPress={onFocar} />
-          <View style={styles.linhaAcoes}>
-            <AcaoCompacta icone="checkmark" rotulo="Feito" onPress={onConcluir} />
-            {bloco.versao === 'completa' ? (
-              <AcaoCompacta
-                icone="flash-outline"
-                rotulo={`${duracaoExpress}m`}
-                onPress={onReduzir}
-              />
-            ) : null}
-            {bloco.versao !== 'micro' ? (
-              <AcaoCompacta icone="leaf-outline" rotulo="5m" onPress={onMicro} />
-            ) : null}
-            <AcaoCompacta icone="arrow-redo-outline" rotulo="Adiar" onPress={onMover} />
-          </View>
+          <Botao
+            icone="play"
+            rotulo={ehProximo ? 'Iniciar foco' : 'Iniciar'}
+            variante={ehProximo ? 'primario' : 'secundario'}
+            onPress={onFocar}
+          />
+          {ehProximo ? (
+            <View style={styles.linhaAcoes}>
+              <AcaoCompacta icone="checkmark" rotulo="Feito" onPress={onConcluir} />
+              {bloco.versao === 'completa' ? (
+                <AcaoCompacta
+                  icone="flash-outline"
+                  rotulo={`${duracaoExpress}m`}
+                  onPress={onReduzir}
+                />
+              ) : null}
+              {bloco.versao !== 'micro' ? (
+                <AcaoCompacta icone="leaf-outline" rotulo="5m" onPress={onMicro} />
+              ) : null}
+              <AcaoCompacta icone="arrow-redo-outline" rotulo="Adiar" onPress={onMover} />
+            </View>
+          ) : null}
         </View>
       ) : null}
     </Cartao>
@@ -362,6 +388,8 @@ const styles = StyleSheet.create({
   flex1: { flex: 1, gap: 3 },
   pillPequena: { borderRadius: 20, paddingVertical: 4, paddingHorizontal: 10 },
   pillTexto: { fontSize: 12, fontWeight: '600' },
+  pillAgora: { borderRadius: 6, paddingVertical: 2, paddingHorizontal: 7, marginLeft: 4 },
+  pillAgoraTexto: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
   ritualBox: { borderRadius: 12, padding: Spacing.two, gap: Spacing.two },
   linhaSegmento: { flexDirection: 'row', gap: Spacing.two },
   segEnergia: {
