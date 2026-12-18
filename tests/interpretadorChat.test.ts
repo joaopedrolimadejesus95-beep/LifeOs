@@ -88,6 +88,40 @@ describe('interpretadorChat.ts', () => {
     assert.equal(res.acoes[0].tipo, 'criar_materia');
   });
 
+  it('separa múltiplas matérias, entende duração do treino, 1h de trânsito e dia caótico', () => {
+    const mats = interpretarMensagemLocal('Quero estudar Cálculo II, Física e Estrutura de Dados');
+    assert.equal(mats.acoes.length, 3);
+    assert.deepEqual(
+      mats.acoes.map((a) => (a.tipo === 'criar_materia' ? a.nome : '')),
+      ['Cálculo II', 'Física', 'Estrutura de Dados']
+    );
+
+    const trabTreino = interpretarMensagemLocal(
+      'Trabalho das 9h às 18h, 1h de trânsito e treino de corrida 40 min'
+    );
+    assert.equal(trabTreino.acoes[0].tipo, 'definir_trabalho');
+    if (trabTreino.acoes[0].tipo === 'definir_trabalho') {
+      assert.equal(trabTreino.acoes[0].deslocamento_min, 60);
+    }
+    assert.equal(trabTreino.acoes[1].tipo, 'criar_treino');
+    if (trabTreino.acoes[1].tipo === 'criar_treino') {
+      assert.equal(trabTreino.acoes[1].nome, 'Corrida');
+      assert.equal(trabTreino.acoes[1].duracao_completa, 40);
+      assert.equal(trabTreino.acoes[1].duracao_express, 16);
+    }
+
+    const caotico = interpretarMensagemLocal('Dia caótico hoje');
+    assert.equal(caotico.acoes[0].tipo, 'dia_caotico');
+
+    const consulta = interpretarMensagemLocal('O que tenho hoje?');
+    assert.equal(consulta.acoes.length, 0);
+    assert.match(consulta.respostaTexto, /rotina ainda está vazia/i);
+
+    const rem = interpretarMensagemLocal('Remover matéria Química');
+    assert.equal(rem.acoes.length, 0);
+    assert.match(rem.respostaTexto, /Não encontrei nenhuma matéria/);
+  });
+
   it('aplica lote de ações na store via aplicarAcoesChat', () => {
     const estado = useRotina.getState() as unknown as {
       chamadas: { metodo: string; args: unknown[] }[];

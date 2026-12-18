@@ -84,6 +84,17 @@ const ferramentas = [
     },
   },
   {
+    name: 'dia_caotico',
+    description: 'Ativa o Modo Dia Caótico: reduz o dia para apenas 1 micro-passo de até 10 min.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        resumo: { type: Type.STRING },
+      },
+      required: ['resumo'],
+    },
+  },
+  {
     name: 'descanso_planejado',
     description: 'Marca hoje como descanso planejado mantendo a sequência.',
     parameters: {
@@ -92,6 +103,32 @@ const ferramentas = [
         resumo: { type: Type.STRING },
       },
       required: ['resumo'],
+    },
+  },
+  {
+    name: 'remover_materia',
+    description: 'Remove uma matéria existente pelo id.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        id: { type: Type.STRING },
+        nome: { type: Type.STRING },
+        resumo: { type: Type.STRING },
+      },
+      required: ['id', 'nome', 'resumo'],
+    },
+  },
+  {
+    name: 'remover_treino',
+    description: 'Remove um treino existente pelo id.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        id: { type: Type.STRING },
+        nome: { type: Type.STRING },
+        resumo: { type: Type.STRING },
+      },
+      required: ['id', 'nome', 'resumo'],
     },
   },
   {
@@ -130,7 +167,7 @@ Deno.serve(async (req) => {
           role: 'user',
           parts: [
             {
-              text: `Você é o assistente do app Ritmo. Interprete o pedido do usuário e chame as ferramentas adequadas para propor mudanças na rotina. Nunca invente dados não ditos. Responda em português de forma calma e curta.\nContexto atual: ${JSON.stringify(contexto)}\nPedido: ${mensagem}`,
+              text: `Você é o assistente do app LifeOs (rotina adaptativa de trabalho, estudos e treinos). Interprete o pedido do usuário e chame as ferramentas adequadas para propor mudanças na rotina. Nunca invente dados não ditos. Se for apenas uma pergunta sobre o dia atual, responda direto sem chamar ferramentas. Responda em português de forma calma, acolhedora e curta.\nContexto atual: ${JSON.stringify(contexto)}\nPedido: ${mensagem}`,
             },
           ],
         },
