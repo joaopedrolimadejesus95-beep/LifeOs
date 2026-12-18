@@ -13,7 +13,7 @@ import {
 import { gerarEventosParaBloco, type EventoXpLocal } from '@/lib/evolucao';
 import type { EventoIcal } from '@/lib/ical';
 import { SPOTIFY_PADRAO, type ConfigSpotify } from '@/lib/spotify';
-import { carregarRotinaNuvem, sincronizarBasicoNuvem } from '@/lib/syncSupabase';
+import { carregarRotinaNuvem, sincronizarRotinaNuvem } from '@/lib/syncSupabase';
 import type {
   Bloco,
   Dia,
@@ -66,6 +66,7 @@ type EstadoRotina = DadosPersistidos & {
   removerEntrega: (id: string) => void;
   recalcularDiaHoje: (opcoes?: { energia?: NivelEnergia | null; fimReal?: string | null }) => void;
   registrarFimExpediente: (energia: NivelEnergia, fimReal?: string) => void;
+  ativarDiaCaotico: () => void;
   ativarDescansoPlanejado: () => void;
   concluirBloco: (id: string) => void;
   desfazerBloco: (id: string) => void;
@@ -200,9 +201,18 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       const patch = mutador(atual);
       const proximo = { ...extrairDados(atual), ...patch };
       void persistir(proximo);
-      if (patch.janelas !== undefined || patch.integracoes !== undefined) {
-        void sincronizarBasicoNuvem({
+      if (
+        patch.janelas !== undefined ||
+        patch.treinos !== undefined ||
+        patch.materias !== undefined ||
+        patch.entregas !== undefined ||
+        patch.integracoes !== undefined
+      ) {
+        void sincronizarRotinaNuvem({
           janelas: proximo.janelas,
+          treinos: proximo.treinos,
+          materias: proximo.materias,
+          entregas: proximo.entregas,
           emailResumo: proximo.integracoes.emailResumo,
         });
       }
@@ -382,6 +392,30 @@ export const useRotina = create<EstadoRotina>((set, get) => {
         return {
           expedienteEncerradoData: dataLocalISO(agora),
           diaAtual: construirDiaHoje(extrairDados(s), energia, fim),
+        };
+      }),
+
+    ativarDiaCaotico: () =>
+      atualizar((s) => {
+        const base = construirDiaHoje(extrairDados(s), 'baixa');
+        const primeiro = base.blocos[0];
+        const blocos = primeiro
+          ? [
+              {
+                ...primeiro,
+                versao: 'micro' as const,
+                duracao_min: Math.min(10, primeiro.duracao_min),
+                titulo: `Micro-passo: ${primeiro.titulo.replace(/^Micro-passo:\s*/i, '')}`,
+              },
+            ]
+          : [];
+        return {
+          diaAtual: {
+            ...base,
+            modo: 'sobrevivencia',
+            energia: 'baixa',
+            blocos,
+          },
         };
       }),
 

@@ -32,7 +32,11 @@ export async function carregarRotinaNuvem(): Promise<DadosNuvem | null> {
       supabase.from('materias').select('*').eq('usuario_id', uid),
       supabase.from('entregas').select('*').eq('usuario_id', uid),
       supabase.from('preferencias').select('texto').eq('usuario_id', uid),
-      supabase.from('perfis').select('horario_email, email_diario, email_semanal').eq('id', uid).maybeSingle(),
+      supabase
+        .from('perfis')
+        .select('horario_email, email_diario, email_semanal')
+        .eq('id', uid)
+        .maybeSingle(),
     ]);
 
     return {
@@ -54,9 +58,12 @@ export async function carregarRotinaNuvem(): Promise<DadosNuvem | null> {
   }
 }
 
-/** Sincroniza preferências de e-mail e janelas de trabalho com o Supabase em segundo plano */
-export async function sincronizarBasicoNuvem(params: {
+/** Sincroniza janelas, treinos, matérias, entregas e e-mail com o Supabase em segundo plano */
+export async function sincronizarRotinaNuvem(params: {
   janelas: JanelaTrabalho[];
+  treinos: Treino[];
+  materias: Materia[];
+  entregas: Entrega[];
   emailResumo: { ativo: boolean; horario: string; semanalDomingo: boolean };
 }): Promise<void> {
   try {
@@ -73,17 +80,58 @@ export async function sincronizarBasicoNuvem(params: {
       .eq('id', uid);
 
     if (params.janelas.length > 0) {
-      const linhas = params.janelas.map((j) => ({
-        usuario_id: uid,
-        dia_semana: j.dia_semana,
-        inicio: j.inicio,
-        fim: j.fim,
-        deslocamento_min: j.deslocamento_min,
-        dia_pesado: j.dia_pesado,
-      }));
-      await supabase
-        .from('janelas_trabalho')
-        .upsert(linhas, { onConflict: 'usuario_id,dia_semana' });
+      await supabase.from('janelas_trabalho').upsert(
+        params.janelas.map((j) => ({
+          usuario_id: uid,
+          dia_semana: j.dia_semana,
+          inicio: j.inicio,
+          fim: j.fim,
+          deslocamento_min: j.deslocamento_min,
+          dia_pesado: j.dia_pesado,
+        })),
+        { onConflict: 'usuario_id,dia_semana' }
+      );
+    }
+
+    if (params.treinos.length > 0) {
+      await supabase.from('treinos').delete().eq('usuario_id', uid);
+      await supabase.from('treinos').insert(
+        params.treinos.map((t, idx) => ({
+          usuario_id: uid,
+          nome: t.nome,
+          duracao_completa: t.duracao_completa,
+          duracao_express: t.duracao_express,
+          dias_semana: t.dias_semana,
+          playlist_spotify: t.playlist_spotify ?? null,
+          ordem: idx,
+        }))
+      );
+    }
+
+    if (params.materias.length > 0) {
+      await supabase.from('materias').delete().eq('usuario_id', uid);
+      await supabase.from('materias').insert(
+        params.materias.map((m) => ({
+          usuario_id: uid,
+          nome: m.nome,
+          prioridade: m.prioridade,
+          ultimo_estudo: m.ultimo_estudo ?? null,
+        }))
+      );
+    }
+
+    if (params.entregas.length > 0) {
+      await supabase.from('entregas').upsert(
+        params.entregas.map((e) => ({
+          usuario_id: uid,
+          titulo: e.titulo,
+          prazo: e.prazo ?? null,
+          origem: e.uid ? 'moodle' : 'manual',
+          id_externo: e.uid ?? e.id,
+          concluida: e.concluida,
+        })),
+        { onConflict: 'usuario_id,origem,id_externo' }
+      );
     }
   } catch {
     // Falha silenciosa: app continua 100% funcional offline

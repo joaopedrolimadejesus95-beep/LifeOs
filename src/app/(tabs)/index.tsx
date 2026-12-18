@@ -46,6 +46,7 @@ export default function HojeScreen() {
     expedienteEncerradoData,
     recalcularDiaHoje,
     registrarFimExpediente,
+    ativarDiaCaotico,
     ativarDescansoPlanejado,
     concluirBloco,
     desfazerBloco,
@@ -201,13 +202,22 @@ export default function HojeScreen() {
         ))
       )}
 
-      {/* Descanso planejado */}
+      {/* Ações de emergência / descanso */}
       {!semBase && !diaAtual?.descanso_planejado ? (
-        <Botao
-          rotulo="🌿 Marcar hoje como Descanso Planejado"
-          variante="secundario"
-          onPress={ativarDescansoPlanejado}
-        />
+        <View style={styles.acoesVazio}>
+          {modo !== 'sobrevivencia' ? (
+            <Botao
+              rotulo="🌪️ Dia caótico (reduzir para 1 micro-passo)"
+              variante="secundario"
+              onPress={ativarDiaCaotico}
+            />
+          ) : null}
+          <Botao
+            rotulo="🌿 Marcar hoje como Descanso Planejado"
+            variante="secundario"
+            onPress={ativarDescansoPlanejado}
+          />
+        </View>
       ) : null}
     </Tela>
   );
