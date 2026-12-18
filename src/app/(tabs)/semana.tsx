@@ -252,6 +252,7 @@ export default function SemanaScreen() {
             style={styles.btnAvatar}>
             <AvatarPerfil
               nome={usuarioAtual?.nome}
+              foto={usuarioAtual?.avatarFoto}
               emoji={usuarioAtual?.avatarEmoji}
               cor={usuarioAtual?.avatarCor}
               tamanho={34}

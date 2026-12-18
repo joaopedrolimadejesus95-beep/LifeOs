@@ -12,6 +12,7 @@ export type UsuarioLocal = {
   bio?: string;
   avatarEmoji?: string;
   avatarCor?: string;
+  avatarFoto?: string;
   salt?: string;
   senhaHash?: string;
   criadoEm: string;
@@ -23,6 +24,7 @@ export type PatchPerfil = {
   bio?: string;
   avatarEmoji?: string;
   avatarCor?: string;
+  avatarFoto?: string;
 };
 
 type CodigoPendente = {
@@ -146,6 +148,7 @@ export async function obterSessaoLocal(): Promise<UsuarioLocal | null> {
       bio: extra.bio,
       avatarEmoji: extra.avatarEmoji,
       avatarCor: extra.avatarCor,
+      avatarFoto: extra.avatarFoto,
       criadoEm: new Date().toISOString(),
     };
   }
@@ -167,6 +170,7 @@ export async function atualizarPerfilUsuarioLocal(
     ...(patch.bio !== undefined ? { bio: patch.bio.trim() } : {}),
     ...(patch.avatarEmoji !== undefined ? { avatarEmoji: patch.avatarEmoji } : {}),
     ...(patch.avatarCor !== undefined ? { avatarCor: patch.avatarCor } : {}),
+    ...(patch.avatarFoto !== undefined ? { avatarFoto: patch.avatarFoto.trim() } : {}),
   };
 
   if (limpo.nome !== undefined && limpo.nome.length < 2) {
@@ -184,6 +188,8 @@ export async function atualizarPerfilUsuarioLocal(
       bio: limpo.bio ?? atual?.bio,
       avatarEmoji: limpo.avatarEmoji ?? atual?.avatarEmoji,
       avatarCor: limpo.avatarCor ?? atual?.avatarCor,
+      avatarFoto:
+        patch.avatarFoto !== undefined ? (limpo.avatarFoto || undefined) : atual?.avatarFoto,
       criadoEm: atual?.criadoEm ?? new Date().toISOString(),
     };
     await gravarBruto(CHAVE_PERFIL_CONVIDADO, JSON.stringify(proximo));
@@ -194,7 +200,12 @@ export async function atualizarPerfilUsuarioLocal(
   let atualizado: UsuarioLocal | null = null;
   const proximos = usuarios.map((u) => {
     if (u.id !== usuarioId) return u;
-    atualizado = { ...u, ...limpo };
+    atualizado = {
+      ...u,
+      ...limpo,
+      avatarFoto:
+        patch.avatarFoto !== undefined ? (limpo.avatarFoto || undefined) : u.avatarFoto,
+    };
     return atualizado;
   });
   if (atualizado) await salvarUsuariosLocais(proximos);

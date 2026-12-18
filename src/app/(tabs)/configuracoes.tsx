@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
 
 import { AvatarPerfil } from '@/components/avatar-perfil';
-import { Cartao, GrupoLista, LinhaGrupo, StatusBanner } from '@/components/cartao';
+import { Cartao, GrupoLista, LinhaGrupo, SegmentedControl, StatusBanner } from '@/components/cartao';
 import { ModalLgpd } from '@/components/modal-lgpd';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
@@ -23,11 +23,20 @@ import { lerTokenSpotify } from '@/lib/spotifyAuth';
 import { supabaseConfigurado } from '@/lib/supabase';
 import { useAuth } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
+import { type ModoTemaPreferencia, usePreferenciaTema } from '@/stores/tema';
+
+const OPCOES_TEMA: readonly { id: ModoTemaPreferencia; rotulo: string }[] = [
+  { id: 'escuro', rotulo: 'Escuro' },
+  { id: 'claro', rotulo: 'Claro' },
+  { id: 'sistema', rotulo: 'Auto' },
+];
 
 export default function ConfiguracoesScreen() {
   const tema = useTheme();
   const { usuarioAtual, sair } = useAuth();
   const { janelas, treinos, materias, integracoes, limparTudo } = useRotina();
+  const modoTema = usePreferenciaTema((s) => s.modo);
+  const definirModoTema = usePreferenciaTema((s) => s.definirModo);
 
   const [consentimento, setConsentimento] = useState<ConsentimentoLgpd | null>(null);
   const [spotifyConectado, setSpotifyConectado] = useState(false);
@@ -192,6 +201,7 @@ export default function ConfiguracoesScreen() {
           style={styles.perfilLinha}>
           <AvatarPerfil
             nome={usuarioAtual?.nome}
+            foto={usuarioAtual?.avatarFoto}
             emoji={usuarioAtual?.avatarEmoji}
             cor={usuarioAtual?.avatarCor}
             tamanho={46}
@@ -211,6 +221,23 @@ export default function ConfiguracoesScreen() {
           </View>
           <Ionicons name="chevron-forward" size={16} color={tema.textSecondary} />
         </Pressable>
+      </Cartao>
+
+      <Cartao>
+        <View style={styles.temaCabecalho}>
+          <Ionicons
+            name={modoTema === 'claro' ? 'sunny-outline' : 'moon-outline'}
+            size={18}
+            color={tema.accentText}
+          />
+          <ThemedText type="smallBold" style={styles.flex1}>
+            Aparência
+          </ThemedText>
+          <ThemedText type="caption" themeColor="textSecondary">
+            {modoTema === 'claro' ? 'Modo claro' : modoTema === 'escuro' ? 'Modo escuro' : 'Automático'}
+          </ThemedText>
+        </View>
+        <SegmentedControl opcoes={OPCOES_TEMA} valor={modoTema} aoMudar={definirModoTema} />
       </Cartao>
 
       <GrupoLista titulo="Conta e nuvem">
@@ -331,4 +358,9 @@ const styles = StyleSheet.create({
   },
   selo: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill },
   seloTexto: { fontSize: 12, fontWeight: '600' },
+  temaCabecalho: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
 });

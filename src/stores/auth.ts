@@ -17,6 +17,7 @@ import {
   type PatchPerfil,
   type UsuarioLocal,
 } from '@/lib/bancoLocal';
+import { validarFotoPerfil } from '@/lib/fotoPerfil';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -58,6 +59,11 @@ function usuarioDeSessao(sessao: Session): UsuarioLocal {
     bio: (meta.bio as string | undefined) || undefined,
     avatarEmoji: (meta.avatar_emoji as string | undefined) || undefined,
     avatarCor: (meta.avatar_cor as string | undefined) || undefined,
+    avatarFoto: validarFotoPerfil(
+      (meta.avatar_foto as string | undefined) ||
+        (meta.avatar_url as string | undefined) ||
+        (meta.picture as string | undefined)
+    ),
     criadoEm: sessao.user.created_at,
   };
 }
@@ -323,6 +329,8 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
 
     try {
       const sessao = get().sessao;
+      const fotoPatch =
+        patch.avatarFoto !== undefined ? validarFotoPerfil(patch.avatarFoto) ?? '' : undefined;
       if (supabaseConfigurado && sessao) {
         const { data, error } = await supabase.auth.updateUser({
           data: {
@@ -331,6 +339,7 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
             bio: patch.bio !== undefined ? patch.bio.trim() : (atual.bio ?? ''),
             avatar_emoji: patch.avatarEmoji !== undefined ? patch.avatarEmoji : (atual.avatarEmoji ?? ''),
             avatar_cor: patch.avatarCor !== undefined ? patch.avatarCor : (atual.avatarCor ?? ''),
+            avatar_foto: fotoPatch !== undefined ? fotoPatch : (atual.avatarFoto ?? ''),
           },
         });
         if (error) throw error;
@@ -343,16 +352,26 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
               bio: patch.bio !== undefined ? patch.bio.trim() : atual.bio,
               avatarEmoji: patch.avatarEmoji !== undefined ? patch.avatarEmoji : atual.avatarEmoji,
               avatarCor: patch.avatarCor !== undefined ? patch.avatarCor : atual.avatarCor,
+              avatarFoto: fotoPatch !== undefined ? (fotoPatch || undefined) : atual.avatarFoto,
             }
           : atual;
         set({ usuarioAtual: atualizado });
         return true;
       }
 
-      const salvo = await atualizarPerfilUsuarioLocal(atual.id, { ...patch, nome: nomeLimpo });
+      const salvo = await atualizarPerfilUsuarioLocal(atual.id, {
+        ...patch,
+        nome: nomeLimpo,
+        ...(fotoPatch !== undefined ? { avatarFoto: fotoPatch } : {}),
+      });
       const contasSalvas = await listarUsuariosLocais();
       set({
-        usuarioAtual: salvo ?? { ...atual, ...patch, nome: nomeLimpo },
+        usuarioAtual: salvo ?? {
+          ...atual,
+          ...patch,
+          nome: nomeLimpo,
+          avatarFoto: fotoPatch !== undefined ? (fotoPatch || undefined) : atual.avatarFoto,
+        },
         contasSalvas,
       });
       return true;

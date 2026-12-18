@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { type ComponentProps, useEffect, useState } from 'react';
+import { Image, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+import { validarFotoPerfil } from '@/lib/fotoPerfil';
 
 type NomeIcone = ComponentProps<typeof Ionicons>['name'];
 
@@ -38,11 +39,13 @@ function iniciaisDe(nome?: string | null): string {
 
 export function AvatarPerfil({
   nome,
+  foto,
   emoji,
   cor,
   tamanho = 48,
 }: {
   nome?: string | null;
+  foto?: string | null;
   emoji?: string | null;
   cor?: string | null;
   tamanho?: number;
@@ -51,6 +54,14 @@ export function AvatarPerfil({
   const corFundo = cor || tema.accent;
   const icone = resolverIcone(emoji);
   const fonteSize = Math.round(tamanho * 0.36);
+  const fotoValida = validarFotoPerfil(foto);
+  const [erroFoto, setErroFoto] = useState(false);
+
+  useEffect(() => {
+    setErroFoto(false);
+  }, [fotoValida]);
+
+  const mostrarFoto = Boolean(fotoValida && !erroFoto);
 
   return (
     <View
@@ -62,9 +73,17 @@ export function AvatarPerfil({
           height: tamanho,
           borderRadius: tamanho / 2,
           backgroundColor: corFundo,
+          overflow: 'hidden',
         },
       ]}>
-      {icone ? (
+      {mostrarFoto ? (
+        <Image
+          source={{ uri: fotoValida }}
+          onError={() => setErroFoto(true)}
+          resizeMode="cover"
+          style={{ width: tamanho, height: tamanho }}
+        />
+      ) : icone ? (
         <Ionicons name={icone} size={Math.round(tamanho * 0.48)} color={tema.onAccent} />
       ) : (
         <ThemedText

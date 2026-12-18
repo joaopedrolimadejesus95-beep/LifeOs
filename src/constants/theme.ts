@@ -3,9 +3,32 @@ import '@/global.css';
 import { Platform } from 'react-native';
 
 /**
- * Paleta Dark-First (referências Linear + Things 3 + Structured):
- * fundo profundo, superfícies em camadas sutis com borda hairline e contraste WCAG AA.
+ * Paletas Claro e Escuro (referências Linear + Things 3 + Structured):
+ * superfícies em camadas sutis com borda hairline e contraste WCAG AA.
  */
+const LIGHT = {
+  text: '#111827',
+  background: '#F6F7F9',
+  backgroundElement: '#FFFFFF',
+  backgroundSelected: '#ECEEF4',
+  border: 'rgba(15, 23, 42, 0.09)',
+  borderFocus: 'rgba(15, 23, 42, 0.22)',
+  textSecondary: '#525D73',
+  accent: '#4358D6',
+  accentText: '#3B4EC7',
+  accentSoft: 'rgba(67, 88, 214, 0.11)',
+  onAccent: '#FFFFFF',
+  foco: '#4F46E5',
+  corpo: '#0D7F6E',
+  onCorpo: '#FFFFFF',
+  consistencia: '#D97706',
+  erro: '#DC2626',
+  erroSoft: 'rgba(220, 38, 38, 0.10)',
+  energiaAlta: '#0D7F6E',
+  energiaMedia: '#D97706',
+  energiaBaixa: '#64748B',
+} as const;
+
 const DARK = {
   text: '#F4F6FA',
   background: '#0B0D11',
@@ -30,7 +53,7 @@ const DARK = {
 } as const;
 
 export const Colors = {
-  light: DARK,
+  light: LIGHT,
   dark: DARK,
 } as const;
 

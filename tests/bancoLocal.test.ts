@@ -147,17 +147,24 @@ describe('bancoLocal.ts', () => {
       bio: 'Foco à noite',
       avatarEmoji: '🚀',
       avatarCor: '#16A34A',
+      avatarFoto: 'data:image/jpeg;base64,/9j/4AAQ',
     });
     assert.equal(editado?.nome, 'Perfil Editado');
     assert.equal(editado?.objetivo, 'Passar em Cálculo II');
     assert.equal(editado?.avatarEmoji, '🚀');
+    assert.equal(editado?.avatarFoto, 'data:image/jpeg;base64,/9j/4AAQ');
+
+    const semFoto = await atualizarPerfilUsuarioLocal(u.id, { avatarFoto: '' });
+    assert.equal(semFoto?.avatarFoto, undefined);
 
     await definirSessaoLocal('convidado');
     const demoEditado = await atualizarPerfilUsuarioLocal('convidado', {
       nome: 'Convidado VIP',
       objetivo: 'Treinar 4x',
+      avatarFoto: 'https://exemplo.com/avatar.jpg',
     });
     assert.equal(demoEditado?.nome, 'Convidado VIP');
     assert.equal((await obterSessaoLocal())?.objetivo, 'Treinar 4x');
+    assert.equal((await obterSessaoLocal())?.avatarFoto, 'https://exemplo.com/avatar.jpg');
   });
 });

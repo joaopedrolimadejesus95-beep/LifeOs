@@ -10,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { calcularNivel, calcularSequencia, somarBarras } from '@/lib/evolucao';
+import { escolherFotoPerfil } from '@/lib/fotoPerfil';
 import { dataLocalISO } from '@/lib/motor';
 import { useAuth } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
@@ -39,6 +40,9 @@ export default function PerfilScreen() {
   const [bio, setBio] = useState(usuarioAtual?.bio ?? '');
   const [avatarIcone, setAvatarIcone] = useState(usuarioAtual?.avatarEmoji ?? '');
   const [avatarCor, setAvatarCor] = useState(usuarioAtual?.avatarCor ?? CORES_AVATAR[0]);
+  const [avatarFoto, setAvatarFoto] = useState(usuarioAtual?.avatarFoto ?? '');
+  const [carregandoFoto, setCarregandoFoto] = useState(false);
+  const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [mensagem, setMensagem] = useState<string | null>(null);
 
@@ -52,9 +56,27 @@ export default function PerfilScreen() {
     { backgroundColor: tema.background, color: tema.text, borderColor: tema.border },
   ];
 
+  const selecionarFoto = async () => {
+    if (carregandoFoto) return;
+    setErroFoto(null);
+    setMensagem(null);
+    setCarregandoFoto(true);
+    try {
+      const novaFoto = await escolherFotoPerfil();
+      if (novaFoto) {
+        setAvatarFoto(novaFoto);
+      }
+    } catch (e) {
+      setErroFoto(e instanceof Error ? e.message : 'Não foi possível carregar a foto.');
+    } finally {
+      setCarregandoFoto(false);
+    }
+  };
+
   const salvar = async () => {
     if (salvando) return;
     limparErro();
+    setErroFoto(null);
     setMensagem(null);
     setSalvando(true);
     try {
@@ -64,6 +86,7 @@ export default function PerfilScreen() {
         bio,
         avatarEmoji: avatarIcone,
         avatarCor,
+        avatarFoto,
       });
       if (ok) setMensagem('Perfil salvo e sincronizado!');
     } finally {
@@ -88,12 +111,26 @@ export default function PerfilScreen() {
       }>
       <Cartao>
         <View style={styles.cabecalhoPerfil}>
-          <AvatarPerfil
-            nome={nome || usuarioAtual?.nome}
-            emoji={avatarIcone}
-            cor={avatarCor}
-            tamanho={60}
-          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Escolher foto de perfil"
+            onPress={() => void selecionarFoto()}
+            style={styles.avatarTouch}>
+            <AvatarPerfil
+              nome={nome || usuarioAtual?.nome}
+              foto={avatarFoto}
+              emoji={avatarIcone}
+              cor={avatarCor}
+              tamanho={64}
+            />
+            <View
+              style={[
+                styles.badgeCamera,
+                { backgroundColor: tema.backgroundElement, borderColor: tema.border },
+              ]}>
+              <Ionicons name="camera" size={13} color={tema.text} />
+            </View>
+          </Pressable>
           <View style={styles.flex1}>
             <ThemedText type="smallBold" numberOfLines={1}>
               {nome.trim() || usuarioAtual?.nome || 'Usuário'}
@@ -149,7 +186,34 @@ export default function PerfilScreen() {
       </Cartao>
 
       <Cartao>
-        <ThemedText type="smallBold">Personalizar avatar</ThemedText>
+        <ThemedText type="smallBold">Foto e avatar</ThemedText>
+        <View style={styles.acoesFoto}>
+          <View style={styles.btnCol}>
+            <Botao
+              icone="image-outline"
+              rotulo={carregandoFoto ? 'Abrindo...' : avatarFoto ? 'Trocar foto' : 'Escolher foto'}
+              variante="secundario"
+              desabilitado={carregandoFoto}
+              onPress={() => void selecionarFoto()}
+            />
+          </View>
+          {avatarFoto ? (
+            <View style={styles.btnCol}>
+              <Botao
+                icone="trash-outline"
+                rotulo="Remover foto"
+                variante="secundario"
+                onPress={() => setAvatarFoto('')}
+              />
+            </View>
+          ) : null}
+        </View>
+        {erroFoto ? <StatusBanner tipo="erro" mensagem={erroFoto} /> : null}
+        <ThemedText type="caption" themeColor="textSecondary">
+          {avatarFoto
+            ? 'Foto selecionada (use "Salvar perfil" abaixo para gravar) ou personalize o avatar padrão:'
+            : 'Ou escolha um ícone e cor para quando estiver sem foto:'}
+        </ThemedText>
         <View style={styles.chipsWrap}>
           {ICONES_AVATAR.map((item) => {
             const ativo = avatarIcone === item.valor;
@@ -271,6 +335,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cabecalhoPerfil: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  avatarTouch: { position: 'relative' },
+  badgeCamera: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  acoesFoto: { flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' },
+  btnCol: { flex: 1, minWidth: 132 },
   metricasStrip: {
     flexDirection: 'row',
     alignItems: 'center',
