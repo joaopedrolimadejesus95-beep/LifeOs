@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
@@ -36,6 +37,7 @@ type EstadoAuth = {
     codigo: string;
   }) => Promise<boolean>;
   entrarComGoogle: (demo?: { nome: string; email: string }) => Promise<boolean>;
+  concluirOAuthCallback: (code: string) => Promise<boolean>;
   entrarModoDemo: () => Promise<void>;
   sair: () => Promise<void>;
   limparErro: () => void;
@@ -224,14 +226,26 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
       });
       if (error || !data.url) throw error ?? new Error('URL de login não recebida');
 
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.location.assign(data.url);
+        return true;
+      }
+
       const resultado = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
       if (resultado.type !== 'success') return false;
 
       const code = new URL(resultado.url).searchParams.get('code');
       if (!code) throw new Error('Código de autorização ausente');
 
-      const { error: erroTroca } = await supabase.auth.exchangeCodeForSession(code);
+      const { data: troca, error: erroTroca } = await supabase.auth.exchangeCodeForSession(code);
       if (erroTroca) throw erroTroca;
+      if (troca.session) {
+        set({
+          sessao: troca.session,
+          usuarioAtual: usuarioDeSessao(troca.session),
+          modoDemo: false,
+        });
+      }
       return true;
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Falha ao entrar com Google.';
@@ -239,6 +253,36 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
         ? 'Login com Google ainda não está ativado no Supabase (Authentication → Providers → Google). Use E-mail ou ative o provedor lá.'
         : msg;
       set({ erro: mensagem });
+      return false;
+    }
+  },
+
+  concluirOAuthCallback: async (code) => {
+    set({ erro: null });
+    try {
+      const { data: atual } = await supabase.auth.getSession();
+      if (atual.session) {
+        set({
+          sessao: atual.session,
+          usuarioAtual: usuarioDeSessao(atual.session),
+          modoDemo: false,
+        });
+        return true;
+      }
+
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (error) throw error;
+      if (data.session) {
+        set({
+          sessao: data.session,
+          usuarioAtual: usuarioDeSessao(data.session),
+          modoDemo: false,
+        });
+        return true;
+      }
+      return false;
+    } catch (e) {
+      set({ erro: e instanceof Error ? e.message : 'Não foi possível concluir o login.' });
       return false;
     }
   },
