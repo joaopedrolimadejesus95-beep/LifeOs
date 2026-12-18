@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Botao, Cartao, EstadoVazio, type NomeIcone } from '@/components/cartao';
@@ -48,6 +48,8 @@ export default function HojeScreen() {
     entregas,
     diaAtual,
     expedienteEncerradoData,
+    nuvemVerificada,
+    onboardingConcluido,
     recalcularDiaHoje,
     registrarFimExpediente,
     ativarDiaCaotico,
@@ -59,6 +61,17 @@ export default function HojeScreen() {
     moverBloco,
     carregarExemplo,
   } = useRotina();
+
+  const redirecionouRef = useRef(false);
+  const semBase =
+    janelas.length === 0 && treinos.length === 0 && materias.length === 0 && entregas.length === 0;
+
+  useEffect(() => {
+    if (nuvemVerificada && !onboardingConcluido && semBase && !redirecionouRef.current) {
+      redirecionouRef.current = true;
+      router.replace('/cadastro-inicial');
+    }
+  }, [nuvemVerificada, onboardingConcluido, semBase]);
 
   const hoje = dataLocalISO();
   const diaSemana = new Date().getDay();
@@ -87,8 +100,6 @@ export default function HojeScreen() {
     month: 'short',
   });
 
-  const semBase =
-    janelas.length === 0 && treinos.length === 0 && materias.length === 0 && entregas.length === 0;
   const primeiroPendenteId = blocos.find((b) => b.status === 'pendente')?.id;
 
   return (
@@ -186,14 +197,18 @@ export default function HojeScreen() {
           />
           <View style={styles.linhaAcoesRodape}>
             <View style={styles.flex1}>
-              <Botao icone="sparkles-outline" rotulo="Exemplo" onPress={carregarExemplo} />
+              <Botao
+                icone="list-outline"
+                rotulo="Cadastro guiado"
+                onPress={() => router.push('/cadastro-inicial')}
+              />
             </View>
             <View style={styles.flex1}>
               <Botao
-                icone="calendar-outline"
-                rotulo="Semana"
+                icone="sparkles-outline"
+                rotulo="Exemplo"
                 variante="secundario"
-                onPress={() => router.push('/semana')}
+                onPress={carregarExemplo}
               />
             </View>
           </View>

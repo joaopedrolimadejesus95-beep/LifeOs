@@ -53,11 +53,13 @@ type DadosPersistidos = {
   preferencias: string[];
   integracoes: ConfigIntegracoes;
   playlistsGeradas?: PlaylistGerada[];
+  onboardingConcluido?: boolean;
 };
 
 type EstadoRotina = DadosPersistidos & {
   usuarioIdAtivo: string;
   hidratado: boolean;
+  nuvemVerificada: boolean;
   carregar: (usuarioId?: string) => Promise<void>;
   salvarJanela: (janela: Omit<JanelaTrabalho, 'id'>) => void;
   aplicarHorarioPadraoSemana: (inicio: string, fim: string, deslocamentoMin: number, diasPesados: number[]) => void;
@@ -84,6 +86,7 @@ type EstadoRotina = DadosPersistidos & {
   adicionarPreferencia: (texto: string) => void;
   atualizarIntegracoes: (patch: Partial<ConfigIntegracoes>) => void;
   registrarPlaylistGerada: (playlist: PlaylistGerada, treinoId?: string) => void;
+  marcarOnboardingConcluido: () => void;
   importarEntregasIcal: (eventos: EventoIcal[]) => number;
   limparTudo: () => void;
 };
@@ -149,6 +152,7 @@ function extrairDados(s: EstadoRotina): DadosPersistidos {
     preferencias: s.preferencias ?? [],
     integracoes: s.integracoes ?? INTEGRACOES_PADRAO,
     playlistsGeradas: s.playlistsGeradas ?? [],
+    onboardingConcluido: s.onboardingConcluido ?? false,
   };
 }
 
@@ -210,6 +214,7 @@ const ESTADO_VAZIO: DadosPersistidos = {
   preferencias: [],
   integracoes: INTEGRACOES_PADRAO,
   playlistsGeradas: [],
+  onboardingConcluido: false,
 };
 
 export const useRotina = create<EstadoRotina>((set, get) => {
@@ -251,8 +256,10 @@ export const useRotina = create<EstadoRotina>((set, get) => {
     ...ESTADO_VAZIO,
     usuarioIdAtivo: 'convidado',
     hidratado: false,
+    nuvemVerificada: false,
 
     carregar: async (usuarioId = 'convidado') => {
+      set({ nuvemVerificada: false });
       const salvo = await lerPersistido(usuarioId);
       const base: DadosPersistidos = {
         ...ESTADO_VAZIO,
@@ -267,10 +274,18 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           },
         },
       };
+      const temBaseLocal =
+        base.janelas.length > 0 || base.treinos.length > 0 || base.materias.length > 0;
       const hoje = dataLocalISO();
       const precisaGerar = !base.diaAtual || base.diaAtual.data !== hoje;
       const diaAtual = precisaGerar ? construirDiaHoje(base) : base.diaAtual;
-      set({ ...base, usuarioIdAtivo: usuarioId, diaAtual, hidratado: true });
+      set({
+        ...base,
+        onboardingConcluido: Boolean(base.onboardingConcluido || temBaseLocal),
+        usuarioIdAtivo: usuarioId,
+        diaAtual,
+        hidratado: true,
+      });
 
       // Tenta mesclar dados da nuvem em segundo plano se logado no Supabase
       const nuvem = await carregarRotinaNuvem();
@@ -319,10 +334,21 @@ export const useRotina = create<EstadoRotina>((set, get) => {
               ? nuvem.diaAtual
               : construirDiaHoje(mesclado);
 
-          const estadoFinal = { ...mesclado, diaAtual: diaFinal };
-          void persistir(atual.usuarioIdAtivo, estadoFinal);
+          const temBaseNuvem =
+            mesclado.janelas.length > 0 ||
+            mesclado.treinos.length > 0 ||
+            mesclado.materias.length > 0;
+          const estadoFinal = {
+            ...mesclado,
+            onboardingConcluido: Boolean(atual.onboardingConcluido || temBaseNuvem),
+            diaAtual: diaFinal,
+            nuvemVerificada: true,
+          };
+          void persistir(atual.usuarioIdAtivo, extrairDados({ ...atual, ...estadoFinal }));
           return estadoFinal;
         });
+      } else {
+        set({ nuvemVerificada: true });
       }
     },
 
@@ -653,6 +679,11 @@ export const useRotina = create<EstadoRotina>((set, get) => {
     adicionarPreferencia: (texto) =>
       atualizar((s) => ({
         preferencias: [...(s.preferencias ?? []), texto.trim()].filter(Boolean),
+      })),
+
+    marcarOnboardingConcluido: () =>
+      atualizar(() => ({
+        onboardingConcluido: true,
       })),
 
     atualizarIntegracoes: (patch) =>
