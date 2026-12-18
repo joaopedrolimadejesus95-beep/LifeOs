@@ -234,7 +234,11 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
       if (erroTroca) throw erroTroca;
       return true;
     } catch (e) {
-      set({ erro: e instanceof Error ? e.message : 'Falha ao entrar com Google.' });
+      const msg = e instanceof Error ? e.message : 'Falha ao entrar com Google.';
+      const mensagem = /provider is not enabled|unsupported provider/i.test(msg)
+        ? 'Login com Google ainda não está ativado no Supabase (Authentication → Providers → Google). Use E-mail ou ative o provedor lá.'
+        : msg;
+      set({ erro: mensagem });
       return false;
     }
   },

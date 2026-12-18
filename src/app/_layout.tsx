@@ -44,6 +44,7 @@ export default function RootLayout() {
           <Stack.Protected guard={!logado}>
             <Stack.Screen name="login" />
           </Stack.Protected>
+          <Stack.Screen name="auth" />
         </Stack>
       </ThemeProvider>
     </QueryClientProvider>
