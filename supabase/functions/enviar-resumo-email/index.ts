@@ -68,8 +68,8 @@ function montarHtmlDiario(p: PayloadEmail): string {
         <p style="margin:0 0 8px;font-weight:700;color:#1B1D22;font-size:14px;">Seus blocos de hoje</p>
         <ul style="margin:0;padding-left:18px;">${itens || '<li style="color:#6B6F78;">Nenhum bloco pendente.</li>'}</ul>
       </div>
-      <p style="margin:0 0 16px;color:#6B6F78;font-size:13px;">🔥 Sequência ativa: <strong>${p.sequenciaDias ?? 0} dia(s)</strong></p>
-      <a href="ritmo://" style="display:inline-block;background:#4F6BED;color:#FFFFFF;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;font-size:14px;">Ajustar dia no Ritmo</a>
+      <p style="margin:0 0 16px;color:#6B6F78;font-size:13px;">🔥 Sequência ativa: <strong>${Number(p.sequenciaDias) || 0} dia(s)</strong></p>
+      <a href="lifeos://" style="display:inline-block;background:#4F6BED;color:#FFFFFF;text-decoration:none;padding:12px 18px;border-radius:10px;font-weight:600;font-size:14px;">Ajustar dia no LifeOs</a>
     </div>
   </div>`;
 }
@@ -78,9 +78,9 @@ function montarHtmlSemanal(p: PayloadEmail): string {
   return `
   <div style="font-family:Inter,Arial,sans-serif;background:#F7F6F2;padding:24px;">
     <div style="max-width:480px;margin:0 auto;background:#FFFFFF;border-radius:16px;padding:24px;">
-      <p style="margin:0 0 4px;color:#6B6F78;font-size:13px;">RITMO · RESUMO DA SEMANA</p>
+      <p style="margin:0 0 4px;color:#6B6F78;font-size:13px;">LIFEOS · RESUMO DA SEMANA</p>
       <h1 style="margin:0 0 12px;color:#1B1D22;font-size:22px;">Sua semana em retrospectiva</h1>
-      <p style="margin:0 0 16px;color:#1B1D22;font-size:15px;">Você manteve o ritmo em <strong>${p.diasMantidosSemana ?? 0} de 7 dias</strong> desta semana e está com sequência de <strong>${p.sequenciaDias ?? 0} dia(s)</strong>.</p>
+      <p style="margin:0 0 16px;color:#1B1D22;font-size:15px;">Você manteve o ritmo em <strong>${Number(p.diasMantidosSemana) || 0} de 7 dias</strong> desta semana e está com sequência de <strong>${Number(p.sequenciaDias) || 0} dia(s)</strong>.</p>
       <p style="margin:0;color:#6B6F78;font-size:14px;">Lembre-se: dias cansativos no modo reduzido ou descanso planejado também são vitórias.</p>
     </div>
   </div>`;
@@ -89,8 +89,8 @@ function montarHtmlSemanal(p: PayloadEmail): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
-  const usuarioId = await exigirUsuarioAutenticado(req);
-  if (!usuarioId) {
+  const usuario = await exigirUsuarioAutenticado(req);
+  if (!usuario) {
     return new Response(JSON.stringify({ error: 'Não autorizado' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -107,18 +107,28 @@ Deno.serve(async (req) => {
     }
 
     const payload = (await req.json()) as PayloadEmail;
+    const destino = (payload.para ?? '').trim().toLowerCase();
+    // Impede relay de e-mail para terceiros: só envia para o e-mail da conta autenticada
+    if (!usuario.email || destino !== usuario.email.toLowerCase()) {
+      return new Response(JSON.stringify({ error: 'Você só pode enviar resumos para o e-mail da sua própria conta.' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     const html =
       payload.tipo === 'codigo'
         ? montarHtmlCodigo(payload)
         : payload.tipo === 'semanal'
           ? montarHtmlSemanal(payload)
           : montarHtmlDiario(payload);
-    const subject =
+    const subjectBruto =
       payload.tipo === 'codigo'
         ? `LifeOs: seu código é ${payload.codigo ?? ''}`
         : payload.tipo === 'semanal'
           ? 'LifeOs: sua semana em resumo'
           : 'LifeOs: seu briefing de hoje';
+    const subject = subjectBruto.replace(/[\r\n]+/g, ' ').slice(0, 120);
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -127,8 +137,8 @@ Deno.serve(async (req) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: 'Ritmo <onboarding@resend.dev>',
-        to: [payload.para],
+        from: 'LifeOs <onboarding@resend.dev>',
+        to: [destino],
         subject,
         html,
       }),

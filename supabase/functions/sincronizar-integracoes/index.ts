@@ -16,9 +16,35 @@ type EntregaSync = {
   id_externo: string;
 };
 
+function validarUrlPublicaHttps(rawUrl: string): string {
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== 'https:') {
+    throw new Error('A URL do Moodle precisa usar HTTPS.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Credenciais embutidas na URL não são permitidas.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    throw new Error('Host interno não permitido.');
+  }
+  return parsed.origin + parsed.pathname.replace(/\/$/, '');
+}
+
 async function buscarMoodleRest(baseUrl: string, token: string): Promise<EntregaSync[]> {
-  const url = `${baseUrl.replace(/\/$/, '')}/webservice/rest/server.php?wstoken=${encodeURIComponent(token)}&wsfunction=core_calendar_get_calendar_events&moodlewsrestformat=json`;
-  const res = await fetch(url);
+  const origemSegura = validarUrlPublicaHttps(baseUrl);
+  const url = `${origemSegura}/webservice/rest/server.php?wstoken=${encodeURIComponent(token)}&wsfunction=core_calendar_get_calendar_events&moodlewsrestformat=json`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`Moodle REST retornou ${res.status}`);
   const data = await res.json();
   const eventos = Array.isArray(data?.events) ? data.events : [];
@@ -84,8 +110,8 @@ async function buscarGoogleCalendarHoje(accessToken: string): Promise<{ inicio: 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
-  const usuarioId = await exigirUsuarioAutenticado(req);
-  if (!usuarioId) {
+  const usuario = await exigirUsuarioAutenticado(req);
+  if (!usuario) {
     return new Response(JSON.stringify({ error: 'Não autorizado' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

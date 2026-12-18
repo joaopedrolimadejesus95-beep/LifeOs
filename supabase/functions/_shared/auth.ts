@@ -1,7 +1,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@^2.49.0';
 
+export type UsuarioAutenticado = {
+  id: string;
+  email?: string;
+};
+
 /** Valida o JWT enviado pelo app antes de executar qualquer Edge Function */
-export async function exigirUsuarioAutenticado(req: Request): Promise<string | null> {
+export async function exigirUsuarioAutenticado(req: Request): Promise<UsuarioAutenticado | null> {
   const authHeader = req.headers.get('Authorization');
   if (!authHeader?.startsWith('Bearer ')) return null;
 
@@ -14,5 +19,5 @@ export async function exigirUsuarioAutenticado(req: Request): Promise<string | n
   });
   const { data, error } = await cliente.auth.getUser();
   if (error || !data.user) return null;
-  return data.user.id;
+  return { id: data.user.id, email: data.user.email ?? undefined };
 }
