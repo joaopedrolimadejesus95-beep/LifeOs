@@ -27,6 +27,7 @@ export default function LoginScreen() {
     contasSalvas,
     erro,
     limparErro,
+    cadastrarComEmail,
     solicitarCodigoPorEmail,
     confirmarCadastroComCodigo,
     entrarComEmail,
@@ -71,6 +72,11 @@ export default function LoginScreen() {
     try {
       if (modo === 'entrar') {
         await entrarComEmail(email, senha);
+        return;
+      }
+
+      if (supabaseConfigurado) {
+        await cadastrarComEmail(nome, email, senha);
         return;
       }
 
@@ -268,7 +274,11 @@ export default function LoginScreen() {
                 <TextInput
                   value={senha}
                   onChangeText={setSenha}
-                  placeholder="Senha (mín. 4 caracteres)"
+                  placeholder={
+                    supabaseConfigurado && modo === 'cadastro'
+                      ? 'Senha (mín. 6 caracteres)'
+                      : 'Senha (mín. 4 caracteres)'
+                  }
                   placeholderTextColor={tema.textSecondary}
                   secureTextEntry
                   onSubmitEditing={() => void enviarFormulario()}

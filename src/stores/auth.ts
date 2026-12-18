@@ -42,11 +42,12 @@ type EstadoAuth = {
 };
 
 function usuarioDeSessao(sessao: Session): UsuarioLocal {
+  const provedor = sessao.user.app_metadata?.provider === 'google' ? 'google' : 'email';
   return {
     id: sessao.user.id,
     nome: (sessao.user.user_metadata?.full_name as string | undefined) || sessao.user.email || 'Usuário',
     email: sessao.user.email || '',
-    provedor: 'google',
+    provedor,
     criadoEm: sessao.user.created_at,
   };
 }
@@ -93,11 +94,16 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
       }
     });
 
-    const { data } = supabase.auth.onAuthStateChange((_evento, sessao) => {
-      set({
-        sessao,
-        usuarioAtual: sessao ? usuarioDeSessao(sessao) : null,
-      });
+    const { data } = supabase.auth.onAuthStateChange((evento, sessao) => {
+      if (sessao) {
+        set({
+          sessao,
+          usuarioAtual: usuarioDeSessao(sessao),
+          modoDemo: false,
+        });
+      } else if (evento === 'SIGNED_OUT') {
+        set({ sessao: null, usuarioAtual: null, modoDemo: false });
+      }
     });
     return () => data.subscription.unsubscribe();
   },
@@ -106,6 +112,12 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
     set({ erro: null });
     try {
       if (supabaseConfigurado) {
+        if (nome.trim().length < 2) {
+          throw new Error('Informe seu nome (mínimo 2 caracteres).');
+        }
+        if (senha.length < 6) {
+          throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+        }
         const { data, error } = await supabase.auth.signUp({
           email: email.trim().toLowerCase(),
           password: senha,
@@ -116,7 +128,7 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
           set({ sessao: data.session, usuarioAtual: usuarioDeSessao(data.session), modoDemo: false });
           return true;
         }
-        throw new Error('Confirme seu e-mail pelo link enviado antes de entrar.');
+        throw new Error('Conta criada! Confirme seu e-mail pelo link enviado para entrar.');
       }
 
       const usuario = await cadastrarUsuarioLocal({ nome, email, senha });
