@@ -17,11 +17,12 @@ export default function RootLayout() {
   const carregando = useAuth((s) => s.carregando);
   const logado = useLogado();
   const carregarRotina = useRotina((s) => s.carregar);
+  const usuarioId = useAuth((s) => s.usuarioAtual?.id ?? 'convidado');
 
   useEffect(() => iniciar(), [iniciar]);
   useEffect(() => {
-    void carregarRotina();
-  }, [carregarRotina]);
+    void carregarRotina(usuarioId);
+  }, [carregarRotina, usuarioId]);
 
   useEffect(() => {
     if (!carregando) SplashScreen.hideAsync();

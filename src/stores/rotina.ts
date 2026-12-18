@@ -24,7 +24,11 @@ import type {
   Treino,
 } from '@/types/dominio';
 
-const CHAVE_STORAGE = 'ritmo_estado_v1';
+const CHAVE_LEGADA = 'ritmo_estado_v1';
+
+function chaveUsuario(usuarioId: string): string {
+  return `lifeos_rotina_v2_${usuarioId || 'convidado'}`;
+}
 
 export type ConfigIntegracoes = {
   moodleIcalUrl: string;
@@ -51,8 +55,9 @@ type DadosPersistidos = {
 };
 
 type EstadoRotina = DadosPersistidos & {
+  usuarioIdAtivo: string;
   hidratado: boolean;
-  carregar: () => Promise<void>;
+  carregar: (usuarioId?: string) => Promise<void>;
   salvarJanela: (janela: Omit<JanelaTrabalho, 'id'>) => void;
   aplicarHorarioPadraoSemana: (inicio: string, fim: string, deslocamentoMin: number, diasPesados: number[]) => void;
   adicionarTreino: (treino: Omit<Treino, 'id'>) => void;
@@ -85,25 +90,33 @@ function idUnico(prefixo: string): string {
   return `${prefixo}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-async function persistir(dados: DadosPersistidos) {
+async function persistir(usuarioId: string, dados: DadosPersistidos) {
   const json = JSON.stringify(dados);
+  const chave = chaveUsuario(usuarioId);
   if (Platform.OS === 'web') {
     try {
-      localStorage.setItem(CHAVE_STORAGE, json);
+      localStorage.setItem(chave, json);
     } catch {
       // ignora em ambiente sem localStorage
     }
     return;
   }
-  await AsyncStorage.setItem(CHAVE_STORAGE, json);
+  await AsyncStorage.setItem(chave, json);
 }
 
-async function lerPersistido(): Promise<DadosPersistidos | null> {
+async function lerPersistido(usuarioId: string): Promise<DadosPersistidos | null> {
+  const chave = chaveUsuario(usuarioId);
   try {
-    const bruto =
+    let bruto =
       Platform.OS === 'web'
-        ? localStorage.getItem(CHAVE_STORAGE)
-        : await AsyncStorage.getItem(CHAVE_STORAGE);
+        ? localStorage.getItem(chave)
+        : await AsyncStorage.getItem(chave);
+    if (!bruto && usuarioId === 'convidado') {
+      bruto =
+        Platform.OS === 'web'
+          ? localStorage.getItem(CHAVE_LEGADA)
+          : await AsyncStorage.getItem(CHAVE_LEGADA);
+    }
     return bruto ? (JSON.parse(bruto) as DadosPersistidos) : null;
   } catch {
     return null;
@@ -200,7 +213,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
     set((atual) => {
       const patch = mutador(atual);
       const proximo = { ...extrairDados(atual), ...patch };
-      void persistir(proximo);
+      void persistir(atual.usuarioIdAtivo, proximo);
       if (
         patch.janelas !== undefined ||
         patch.treinos !== undefined ||
@@ -222,10 +235,11 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
   return {
     ...ESTADO_VAZIO,
+    usuarioIdAtivo: 'convidado',
     hidratado: false,
 
-    carregar: async () => {
-      const salvo = await lerPersistido();
+    carregar: async (usuarioId = 'convidado') => {
+      const salvo = await lerPersistido(usuarioId);
       const base: DadosPersistidos = {
         ...ESTADO_VAZIO,
         ...salvo,
@@ -242,7 +256,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       const hoje = dataLocalISO();
       const precisaGerar = !base.diaAtual || base.diaAtual.data !== hoje;
       const diaAtual = precisaGerar ? construirDiaHoje(base) : base.diaAtual;
-      set({ ...base, diaAtual, hidratado: true });
+      set({ ...base, usuarioIdAtivo: usuarioId, diaAtual, hidratado: true });
 
       // Tenta mesclar dados da nuvem em segundo plano se logado no Supabase
       const nuvem = await carregarRotinaNuvem();
@@ -262,7 +276,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
                 }
               : atual.integracoes,
           };
-          void persistir(mesclado);
+          void persistir(atual.usuarioIdAtivo, mesclado);
           return { ...mesclado, diaAtual: construirDiaHoje(mesclado) };
         });
       }

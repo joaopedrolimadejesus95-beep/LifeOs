@@ -3,46 +3,166 @@ import { makeRedirectUri } from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
 import { create } from 'zustand';
 
+import {
+  cadastrarUsuarioLocal,
+  definirSessaoLocal,
+  entrarComGoogleDemo,
+  entrarUsuarioLocal,
+  listarUsuariosLocais,
+  obterSessaoLocal,
+  type UsuarioLocal,
+} from '@/lib/bancoLocal';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
 
 type EstadoAuth = {
   sessao: Session | null;
-  /** Permite navegar pelo app sem Supabase configurado (Fase 0) */
+  usuarioAtual: UsuarioLocal | null;
+  contasSalvas: UsuarioLocal[];
   modoDemo: boolean;
   carregando: boolean;
   erro: string | null;
   iniciar: () => () => void;
-  entrarComGoogle: () => Promise<void>;
-  entrarModoDemo: () => void;
+  cadastrarComEmail: (nome: string, email: string, senha: string) => Promise<boolean>;
+  entrarComEmail: (email: string, senha: string) => Promise<boolean>;
+  entrarComGoogle: (demo?: { nome: string; email: string }) => Promise<boolean>;
+  entrarModoDemo: () => Promise<void>;
   sair: () => Promise<void>;
+  limparErro: () => void;
 };
+
+function usuarioDeSessao(sessao: Session): UsuarioLocal {
+  return {
+    id: sessao.user.id,
+    nome: (sessao.user.user_metadata?.full_name as string | undefined) || sessao.user.email || 'Usuário',
+    email: sessao.user.email || '',
+    provedor: 'google',
+    criadoEm: sessao.user.created_at,
+  };
+}
 
 export const useAuth = create<EstadoAuth>((set) => ({
   sessao: null,
+  usuarioAtual: null,
+  contasSalvas: [],
   modoDemo: false,
   carregando: true,
   erro: null,
 
+  limparErro: () => set({ erro: null }),
+
   iniciar: () => {
+    void listarUsuariosLocais().then((contasSalvas) => set({ contasSalvas }));
+
     if (!supabaseConfigurado) {
-      set({ carregando: false });
+      void obterSessaoLocal().then((usuarioAtual) =>
+        set({
+          usuarioAtual,
+          modoDemo: usuarioAtual?.id === 'convidado',
+          carregando: false,
+        })
+      );
       return () => {};
     }
-    supabase.auth.getSession().then(({ data }) => set({ sessao: data.session, carregando: false }));
-    const { data } = supabase.auth.onAuthStateChange((_evento, sessao) => set({ sessao }));
+
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (data.session) {
+        set({
+          sessao: data.session,
+          usuarioAtual: usuarioDeSessao(data.session),
+          carregando: false,
+        });
+      } else {
+        const local = await obterSessaoLocal();
+        set({
+          sessao: null,
+          usuarioAtual: local,
+          modoDemo: local?.id === 'convidado',
+          carregando: false,
+        });
+      }
+    });
+
+    const { data } = supabase.auth.onAuthStateChange((_evento, sessao) => {
+      set({
+        sessao,
+        usuarioAtual: sessao ? usuarioDeSessao(sessao) : null,
+      });
+    });
     return () => data.subscription.unsubscribe();
   },
 
-  entrarComGoogle: async () => {
+  cadastrarComEmail: async (nome, email, senha) => {
+    set({ erro: null });
+    try {
+      if (supabaseConfigurado) {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim().toLowerCase(),
+          password: senha,
+          options: { data: { full_name: nome.trim() } },
+        });
+        if (error) throw error;
+        if (data.session) {
+          set({ sessao: data.session, usuarioAtual: usuarioDeSessao(data.session), modoDemo: false });
+          return true;
+        }
+      }
+
+      const usuario = await cadastrarUsuarioLocal({ nome, email, senha });
+      const contasSalvas = await listarUsuariosLocais();
+      set({ usuarioAtual: usuario, contasSalvas, modoDemo: false });
+      return true;
+    } catch (e) {
+      set({ erro: e instanceof Error ? e.message : 'Não foi possível criar a conta.' });
+      return false;
+    }
+  },
+
+  entrarComEmail: async (email, senha) => {
+    set({ erro: null });
+    try {
+      if (supabaseConfigurado) {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: email.trim().toLowerCase(),
+          password: senha,
+        });
+        if (error) throw error;
+        if (data.session) {
+          set({ sessao: data.session, usuarioAtual: usuarioDeSessao(data.session), modoDemo: false });
+          return true;
+        }
+      }
+
+      const usuario = await entrarUsuarioLocal({ email, senha });
+      set({ usuarioAtual: usuario, modoDemo: false });
+      return true;
+    } catch (e) {
+      set({ erro: e instanceof Error ? e.message : 'E-mail ou senha inválidos.' });
+      return false;
+    }
+  },
+
+  entrarComGoogle: async (demo) => {
     set({ erro: null });
     if (!supabaseConfigurado) {
-      set({ erro: 'Configure o Supabase no arquivo .env para entrar com Google.' });
-      return;
+      if (!demo) {
+        set({ erro: 'Informe seu nome e e-mail Google para continuar no modo demonstração.' });
+        return false;
+      }
+      try {
+        const usuario = await entrarComGoogleDemo(demo);
+        const contasSalvas = await listarUsuariosLocais();
+        set({ usuarioAtual: usuario, contasSalvas, modoDemo: false });
+        return true;
+      } catch (e) {
+        set({ erro: e instanceof Error ? e.message : 'Falha ao entrar com Google.' });
+        return false;
+      }
     }
+
     try {
-      const redirectTo = makeRedirectUri({ path: 'auth' });
+      const redirectTo = makeRedirectUri({ scheme: 'lifeos', path: 'auth' });
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo, skipBrowserRedirect: true },
@@ -50,24 +170,40 @@ export const useAuth = create<EstadoAuth>((set) => ({
       if (error || !data.url) throw error ?? new Error('URL de login não recebida');
 
       const resultado = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
-      if (resultado.type !== 'success') return;
+      if (resultado.type !== 'success') return false;
 
       const code = new URL(resultado.url).searchParams.get('code');
       if (!code) throw new Error('Código de autorização ausente');
 
       const { error: erroTroca } = await supabase.auth.exchangeCodeForSession(code);
       if (erroTroca) throw erroTroca;
+      return true;
     } catch (e) {
-      set({ erro: e instanceof Error ? e.message : 'Falha ao entrar' });
+      set({ erro: e instanceof Error ? e.message : 'Falha ao entrar com Google.' });
+      return false;
     }
   },
 
-  entrarModoDemo: () => set({ modoDemo: true, erro: null }),
+  entrarModoDemo: async () => {
+    await definirSessaoLocal('convidado');
+    set({
+      usuarioAtual: {
+        id: 'convidado',
+        nome: 'Visitante',
+        email: 'modo-offline@lifeos.app',
+        provedor: 'demo',
+        criadoEm: new Date().toISOString(),
+      },
+      modoDemo: true,
+      erro: null,
+    });
+  },
 
   sair: async () => {
     if (supabaseConfigurado) await supabase.auth.signOut();
-    set({ sessao: null, modoDemo: false });
+    await definirSessaoLocal(null);
+    set({ sessao: null, usuarioAtual: null, modoDemo: false, erro: null });
   },
 }));
 
-export const useLogado = () => useAuth((s) => s.sessao !== null || s.modoDemo);
+export const useLogado = () => useAuth((s) => s.usuarioAtual !== null || s.sessao !== null || s.modoDemo);

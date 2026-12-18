@@ -51,7 +51,7 @@ function Barra({
 export default function ProgressoScreen() {
   const tema = useTheme();
   const sair = useAuth((s) => s.sair);
-  const modoDemo = useAuth((s) => s.modoDemo);
+  const usuarioAtual = useAuth((s) => s.usuarioAtual);
   const eventosXp = useRotina((s) => s.eventosXp ?? []);
 
   const barras = somarBarras(eventosXp);
@@ -60,7 +60,13 @@ export default function ProgressoScreen() {
   const recentes = [...eventosXp].reverse().slice(0, 4);
 
   return (
-    <Tela titulo="Progresso" subtitulo="Constância sem culpa">
+    <Tela
+      titulo="Progresso"
+      subtitulo={
+        usuarioAtual
+          ? `${usuarioAtual.nome} · ${usuarioAtual.email}`
+          : 'Constância sem culpa'
+      }>
       <Cartao corBordaLateral={tema.consistencia}>
         <View style={styles.linhaSeq}>
           <View style={[styles.circuloSeq, { backgroundColor: tema.backgroundSelected }]}>
@@ -129,7 +135,7 @@ export default function ProgressoScreen() {
 
       <Botao
         icone="log-out-outline"
-        rotulo={modoDemo ? 'Sair do modo offline' : 'Sair da conta'}
+        rotulo={usuarioAtual?.provedor === 'demo' ? 'Sair do modo visitante' : 'Sair da conta'}
         variante="ghost"
         onPress={sair}
       />
