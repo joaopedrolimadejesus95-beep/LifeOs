@@ -1,8 +1,21 @@
 import { calcularNivel, calcularSequencia, somarBarras } from '@/lib/evolucao';
 import { lerConsentimentoLgpd } from '@/lib/lgpd';
+import {
+  deveEconomizarGemini,
+  responderComLlmLocalLimitada,
+  type MotivoFallbackIa,
+} from '@/lib/llmLocalLimitada';
 import { dataLocalISO, horaDeMinutos } from '@/lib/motor';
 import { urlBuscaSpotify, type AtividadePlaylist, type PlaylistGerada } from '@/lib/spotify';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
+import {
+  lerCacheRespostaIa,
+  podeChamarGemini,
+  registrarFalhaGemini,
+  registrarSucessoGemini,
+  registrarTentativaGemini,
+  salvarCacheRespostaIa,
+} from '@/lib/travaIa';
 import { useRotina } from '@/stores/rotina';
 import type { NivelEnergia } from '@/types/dominio';
 
@@ -120,6 +133,7 @@ export type RespostaAssistente = {
   respostaTexto: string;
   acoes: AcaoChat[];
   origem: 'gemini' | 'local';
+  motivoFallback?: MotivoFallbackIa;
 };
 
 export type ResultadoAplicacaoChat = {
@@ -673,6 +687,11 @@ async function montarContextoRico() {
     // Ambiente de teste ou sem Spotify configurado
   }
 
+  const entregasCompactas = (s.entregas ?? [])
+    .filter((e) => !e.concluida)
+    .slice(0, 12)
+    .map((e) => ({ id: e.id, titulo: e.titulo, prazo: e.prazo }));
+
   return {
     agora: {
       dataISO: hojeISO,
@@ -683,8 +702,8 @@ async function montarContextoRico() {
     janelas: s.janelas,
     treinos: s.treinos,
     materias: s.materias,
-    entregas: s.entregas ?? [],
-    preferencias: s.preferencias ?? [],
+    entregas: entregasCompactas,
+    preferencias: (s.preferencias ?? []).slice(-10),
     diaAtual: s.diaAtual,
     evolucao: {
       sequenciaDias: calcularSequencia(eventosXp, hojeISO),
@@ -705,17 +724,71 @@ export async function enviarParaAssistente(
   mensagem: string,
   historico?: MensagemHistoricoChat[]
 ): Promise<RespostaAssistente> {
+  const baseLocal = interpretarMensagemLocal(mensagem);
   const consentimento = await lerConsentimentoLgpd();
   if (consentimento && !consentimento.autorizouIa) {
-    return interpretarMensagemLocal(mensagem);
+    return responderComLlmLocalLimitada({
+      mensagem,
+      baseLocal,
+      motivo: 'ia_desativada',
+    });
+  }
+
+  // 1. Economia automática: resolve comandos diretos e consultas simples sem gastar cota do Gemini
+  if (deveEconomizarGemini(mensagem, baseLocal.acoes)) {
+    return responderComLlmLocalLimitada({
+      mensagem,
+      baseLocal,
+      motivo: 'economia',
+    });
   }
 
   const contexto = await montarContextoRico();
+  const geminiKeyLocal = (process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '').trim();
+  const temProvedorGemini = supabaseConfigurado || Boolean(geminiKeyLocal);
+
+  if (!temProvedorGemini) {
+    return responderComLlmLocalLimitada({
+      mensagem,
+      baseLocal,
+      motivo: 'economia',
+    });
+  }
+
+  // 2. Cache curto para evitar chamadas repetidas com a mesma pergunta e mesma rotina
+  const chaveCache = [
+    mensagem.trim().toLowerCase(),
+    contexto.diaAtual?.modo ?? 'padrao',
+    contexto.diaAtual?.blocos.map((b) => `${b.id}:${b.status}`).join(',') ?? '',
+    contexto.materias.length,
+    contexto.treinos.length,
+    contexto.entregas.length,
+  ].join('|');
+
+  const cacheada = lerCacheRespostaIa<RespostaAssistente>(chaveCache);
+  if (cacheada) {
+    return cacheada;
+  }
+
+  // 3. Travas de frequência, cooldown e circuit-breaker
+  const trava = podeChamarGemini();
+  if (!trava.permitido) {
+    return responderComLlmLocalLimitada({
+      mensagem,
+      baseLocal,
+      motivo: trava.motivo,
+      esperarSeg: trava.esperarSeg,
+    });
+  }
+
+  let erroRecente: unknown = null;
+  let podeTentarChaveDireta = Boolean(geminiKeyLocal);
 
   if (supabaseConfigurado) {
     try {
       const { data: sessaoData } = await supabase.auth.getSession();
       if (sessaoData.session) {
+        registrarTentativaGemini();
         const { data, error } = await supabase.functions.invoke('chat-rotina', {
           body: { mensagem, contexto, historico },
         });
@@ -724,29 +797,56 @@ export async function enviarParaAssistente(
           const acoesValidadas = (data.acoes as Record<string, unknown>[])
             .map((a) => normalizarAcaoGemini(String(a?.tipo ?? ''), a ?? {}))
             .filter((a): a is AcaoChat => Boolean(a));
-          return {
+          const resp: RespostaAssistente = {
             respostaTexto: data.respostaTexto || 'Confira as mudanças sugeridas:',
             acoes: acoesValidadas,
             origem: 'gemini',
           };
+          registrarSucessoGemini();
+          salvarCacheRespostaIa(chaveCache, resp);
+          return resp;
+        }
+        if (error) {
+          erroRecente = error;
+          const fal = registrarFalhaGemini(error);
+          // Se foi cota/rate limit ou abriu o circuito, não insistir na chave local
+          if (fal.circuitoAberto || fal.cotaEsgotada) {
+            podeTentarChaveDireta = false;
+          }
         }
       }
-    } catch {
-      // Cai para chave direta ou interpretador local
+    } catch (err) {
+      erroRecente = err;
+      const fal = registrarFalhaGemini(err);
+      if (fal.circuitoAberto || fal.cotaEsgotada) {
+        podeTentarChaveDireta = false;
+      }
     }
   }
 
-  const geminiKeyLocal = (process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '').trim();
-  if (geminiKeyLocal) {
+  if (podeTentarChaveDireta && podeChamarGemini().permitido) {
     try {
+      registrarTentativaGemini();
       const { chamarGeminiDireto } = await import('@/lib/geminiChat');
-      return await chamarGeminiDireto(geminiKeyLocal, mensagem, contexto, historico);
-    } catch {
-      // Cai para o interpretador local se houver erro de rede/chave
+      const resp = await chamarGeminiDireto(geminiKeyLocal, mensagem, contexto, historico);
+      registrarSucessoGemini();
+      salvarCacheRespostaIa(chaveCache, resp);
+      return resp;
+    } catch (err) {
+      erroRecente = err;
+      registrarFalhaGemini(err);
     }
   }
 
-  return interpretarMensagemLocal(mensagem);
+  const estadoAposFalha = podeChamarGemini();
+  const motivoFinal: MotivoFallbackIa =
+    estadoAposFalha.motivo === 'circuito_aberto' ? 'circuito_aberto' : 'gemini_indisponivel';
+  return responderComLlmLocalLimitada({
+    mensagem,
+    baseLocal,
+    motivo: erroRecente ? motivoFinal : 'gemini_indisponivel',
+    esperarSeg: estadoAposFalha.esperarSeg,
+  });
 }
 
 /** Aplica um lote de ações síncronas confirmadas pelo usuário na store da rotina */

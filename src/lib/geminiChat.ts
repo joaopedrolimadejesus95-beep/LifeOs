@@ -303,9 +303,9 @@ REGRAS CENTRAIS:
 
 function formatarHistorico(historico?: MensagemHistoricoChat[]): string {
   if (!historico || historico.length === 0) return '';
-  const recentes = historico.slice(-8);
+  const recentes = historico.slice(-6);
   const linhas = recentes.map(
-    (m) => `${m.autor === 'usuario' ? 'Usuário' : 'Assistente'}: ${m.texto.slice(0, 600)}`
+    (m) => `${m.autor === 'usuario' ? 'Usuário' : 'Assistente'}: ${m.texto.slice(0, 380)}`
   );
   return `\nHistórico recente da conversa:\n${linhas.join('\n')}\n`;
 }

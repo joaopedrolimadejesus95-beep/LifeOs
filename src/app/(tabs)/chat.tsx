@@ -26,13 +26,17 @@ import {
   type MensagemHistoricoChat,
 } from '@/lib/interpretadorChat';
 import { lerConsentimentoLgpd } from '@/lib/lgpd';
+import type { MotivoFallbackIa } from '@/lib/llmLocalLimitada';
 import { abrirUrlSpotify, urlBuscaSpotify, type PlaylistGerada } from '@/lib/spotify';
+import { podeChamarGemini } from '@/lib/travaIa';
 import { useRotina } from '@/stores/rotina';
 
 type Mensagem = {
   id: string;
   autor: 'usuario' | 'assistente';
   texto: string;
+  origem?: 'gemini' | 'local';
+  motivoFallback?: MotivoFallbackIa;
   acoes?: AcaoChat[];
   statusAcoes?: 'pendente' | 'aplicando' | 'confirmado' | 'descartado';
   erroAplicacao?: string;
@@ -76,13 +80,19 @@ export default function ChatScreen() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [mensagens, setMensagens] = useState<Mensagem[]>([MENSAGEM_INICIAL]);
   const [iaAutorizada, setIaAutorizada] = useState(true);
+  const [estadoTrava, setEstadoTrava] = useState(() => podeChamarGemini());
+
+  const atualizarTrava = useCallback(() => {
+    setEstadoTrava(podeChamarGemini());
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
+      atualizarTrava();
       void lerConsentimentoLgpd().then((c) => {
         setIaAutorizada(c ? c.autorizouIa : true);
       });
-    }, [])
+    }, [atualizarTrava])
   );
 
   useEffect(() => {
@@ -95,6 +105,14 @@ export default function ChatScreen() {
   }, []);
 
   const iaAtiva = geminiConfiguradoNoCliente() && iaAutorizada;
+  const geminiEmPausa = iaAtiva && !estadoTrava.permitido && estadoTrava.motivo !== 'cooldown';
+  const rotuloSelo = !iaAutorizada
+    ? 'IA pausada'
+    : !iaAtiva
+      ? 'Local limitado'
+      : geminiEmPausa
+        ? `Local (${estadoTrava.esperarSeg ?? 60}s)`
+        : 'Gemini · economia';
   const temRotina = useRotina(
     (s) => s.janelas.length > 0 || s.treinos.length > 0 || s.materias.length > 0
   );
@@ -119,17 +137,21 @@ export default function ChatScreen() {
 
     try {
       const resp = await enviarParaAssistente(texto, historico);
+      atualizarTrava();
       setMensagens((prev) => [
         ...prev,
         {
           id: `a_${Date.now()}`,
           autor: 'assistente',
           texto: resp.respostaTexto,
+          origem: resp.origem,
+          motivoFallback: resp.motivoFallback,
           acoes: resp.acoes,
           statusAcoes: resp.acoes.length > 0 ? 'pendente' : undefined,
         },
       ]);
     } catch {
+      atualizarTrava();
       setMensagens((prev) => [
         ...prev,
         {
@@ -203,20 +225,33 @@ export default function ChatScreen() {
                 style={[
                   styles.seloIa,
                   {
-                    backgroundColor: iaAtiva ? tema.accentSoft : tema.backgroundElement,
-                    borderColor: tema.border,
+                    backgroundColor:
+                      iaAtiva && !geminiEmPausa ? tema.accentSoft : tema.backgroundElement,
+                    borderColor: geminiEmPausa ? tema.consistencia : tema.border,
                   },
                 ]}>
                 <Ionicons
-                  name={iaAtiva ? 'sparkles' : 'flash-outline'}
+                  name={iaAtiva && !geminiEmPausa ? 'sparkles' : 'flash-outline'}
                   size={12}
-                  color={iaAtiva ? tema.accentText : tema.textSecondary}
+                  color={
+                    geminiEmPausa
+                      ? tema.consistencia
+                      : iaAtiva
+                        ? tema.accentText
+                        : tema.textSecondary
+                  }
                 />
                 <ThemedText
                   type="caption"
                   numberOfLines={1}
-                  style={{ color: iaAtiva ? tema.accentText : tema.textSecondary }}>
-                  {iaAtiva ? 'Gemini' : iaAutorizada ? 'Local' : 'IA pausada'}
+                  style={{
+                    color: geminiEmPausa
+                      ? tema.consistencia
+                      : iaAtiva
+                        ? tema.accentText
+                        : tema.textSecondary,
+                  }}>
+                  {rotuloSelo}
                 </ThemedText>
               </View>
             </View>
