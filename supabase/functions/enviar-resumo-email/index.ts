@@ -16,13 +16,28 @@ type BlocoResumo = {
 type PayloadEmail = {
   para: string;
   nome?: string;
-  tipo: 'diario' | 'semanal';
+  tipo: 'diario' | 'semanal' | 'codigo';
+  codigo?: string;
   modo?: string;
   trabalhoResumo?: string;
   blocos?: BlocoResumo[];
   sequenciaDias?: number;
   diasMantidosSemana?: number;
 };
+
+function montarHtmlCodigo(p: PayloadEmail): string {
+  return `
+  <div style="font-family:Inter,Arial,sans-serif;background:#0B0D11;padding:24px;">
+    <div style="max-width:440px;margin:0 auto;background:#14171F;border:1px solid #232836;border-radius:16px;padding:24px;color:#F4F6FA;">
+      <p style="margin:0 0 6px;color:#8B93A7;font-size:12px;">LIFEOS · VERIFICAÇÃO DE E-MAIL</p>
+      <h1 style="margin:0 0 12px;font-size:20px;">Seu código de acesso</h1>
+      <p style="margin:0 0 16px;color:#8B93A7;font-size:14px;">Use o código abaixo para confirmar seu e-mail no LifeOs (válido por 10 minutos):</p>
+      <div style="background:#0B0D11;border:1px solid #232836;border-radius:12px;padding:16px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#637BFF;">
+        ${p.codigo ?? '000000'}
+      </div>
+    </div>
+  </div>`;
+}
 
 function montarHtmlDiario(p: PayloadEmail): string {
   const itens = (p.blocos ?? [])
@@ -73,9 +88,18 @@ Deno.serve(async (req) => {
     }
 
     const payload = (await req.json()) as PayloadEmail;
-    const html = payload.tipo === 'semanal' ? montarHtmlSemanal(payload) : montarHtmlDiario(payload);
+    const html =
+      payload.tipo === 'codigo'
+        ? montarHtmlCodigo(payload)
+        : payload.tipo === 'semanal'
+          ? montarHtmlSemanal(payload)
+          : montarHtmlDiario(payload);
     const subject =
-      payload.tipo === 'semanal' ? 'Ritmo: sua semana em resumo' : 'Ritmo: seu briefing de hoje';
+      payload.tipo === 'codigo'
+        ? `LifeOs: seu código é ${payload.codigo ?? ''}`
+        : payload.tipo === 'semanal'
+          ? 'LifeOs: sua semana em resumo'
+          : 'LifeOs: seu briefing de hoje';
 
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',

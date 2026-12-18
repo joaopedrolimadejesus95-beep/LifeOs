@@ -19,22 +19,29 @@ import { useTheme } from '@/hooks/use-theme';
 import { supabaseConfigurado } from '@/lib/supabase';
 import { useAuth } from '@/stores/auth';
 
+type ModoAuth = 'entrar' | 'cadastro' | 'codigo';
+
 export default function LoginScreen() {
   const tema = useTheme();
   const {
     contasSalvas,
     erro,
     limparErro,
-    cadastrarComEmail,
+    solicitarCodigoPorEmail,
+    confirmarCadastroComCodigo,
+    entrarComCodigoEmail,
     entrarComEmail,
     entrarComGoogle,
     entrarModoDemo,
   } = useAuth();
 
-  const [modo, setModo] = useState<'entrar' | 'cadastro'>('entrar');
+  const [modo, setModo] = useState<ModoAuth>('entrar');
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
+  const [codigo, setCodigo] = useState('');
+  const [etapaCodigo, setEtapaCodigo] = useState(false);
+  const [codigoSimulado, setCodigoSimulado] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
 
   // Modal do Google no modo demonstração
@@ -51,15 +58,54 @@ export default function LoginScreen() {
     },
   ];
 
+  const trocarModo = (novoModo: ModoAuth) => {
+    limparErro();
+    setModo(novoModo);
+    setEtapaCodigo(false);
+    setCodigo('');
+    setCodigoSimulado(null);
+  };
+
   const enviarFormulario = async () => {
     if (ocupado) return;
     setOcupado(true);
     try {
-      if (modo === 'cadastro') {
-        await cadastrarComEmail(nome, email, senha);
-      } else {
+      if (modo === 'entrar') {
         await entrarComEmail(email, senha);
+        return;
       }
+
+      if (!etapaCodigo) {
+        if (modo === 'cadastro') {
+          if (nome.trim().length < 2 || senha.length < 4) {
+            await confirmarCadastroComCodigo({ nome, email, senha, codigo: '' });
+            return;
+          }
+        }
+        const res = await solicitarCodigoPorEmail(email);
+        if (res.enviado) {
+          setEtapaCodigo(true);
+          setCodigoSimulado(res.codigoDemo ?? null);
+        }
+        return;
+      }
+
+      if (modo === 'cadastro') {
+        await confirmarCadastroComCodigo({ nome, email, senha, codigo });
+      } else {
+        await entrarComCodigoEmail({ email, codigo });
+      }
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const reenviarCodigo = async () => {
+    if (ocupado) return;
+    setOcupado(true);
+    try {
+      const res = await solicitarCodigoPorEmail(email);
+      if (res.enviado) setCodigoSimulado(res.codigoDemo ?? null);
     } finally {
       setOcupado(false);
     }
@@ -116,15 +162,18 @@ export default function LoginScreen() {
                 styles.segmentos,
                 { backgroundColor: tema.background, borderColor: tema.border },
               ]}>
-              {(['entrar', 'cadastro'] as const).map((op) => {
-                const ativo = modo === op;
+              {(
+                [
+                  { id: 'entrar', rotulo: 'Entrar' },
+                  { id: 'cadastro', rotulo: 'Criar conta' },
+                  { id: 'codigo', rotulo: 'Por código' },
+                ] as const
+              ).map((op) => {
+                const ativo = modo === op.id;
                 return (
                   <Pressable
-                    key={op}
-                    onPress={() => {
-                      limparErro();
-                      setModo(op);
-                    }}
+                    key={op.id}
+                    onPress={() => trocarModo(op.id)}
                     style={[styles.segItem, ativo && { backgroundColor: tema.accentSoft }]}>
                     <ThemedText
                       style={{
@@ -132,60 +181,130 @@ export default function LoginScreen() {
                         color: ativo ? tema.text : tema.textSecondary,
                         fontWeight: ativo ? '600' : '500',
                       }}>
-                      {op === 'entrar' ? 'Entrar' : 'Criar conta'}
+                      {op.rotulo}
                     </ThemedText>
                   </Pressable>
                 );
               })}
             </View>
 
-            {modo === 'cadastro' ? (
-              <TextInput
-                value={nome}
-                onChangeText={setNome}
-                placeholder="Seu nome"
-                placeholderTextColor={tema.textSecondary}
-                style={estiloInput}
-              />
-            ) : null}
+            {etapaCodigo ? (
+              <>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Enviamos um código de 6 dígitos para <ThemedText type="smallBold">{email}</ThemedText>.
+                </ThemedText>
 
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder="E-mail"
-              placeholderTextColor={tema.textSecondary}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              style={estiloInput}
-            />
+                {codigoSimulado ? (
+                  <View
+                    style={[
+                      styles.caixaDemoEmail,
+                      { backgroundColor: tema.accentSoft, borderColor: tema.accent },
+                    ]}>
+                    <Ionicons name="mail-open-outline" size={18} color={tema.accent} />
+                    <ThemedText type="small" style={styles.flex1}>
+                      E-mail simulado: seu código é{' '}
+                      <ThemedText type="smallBold" style={{ color: tema.accent }}>
+                        {codigoSimulado}
+                      </ThemedText>
+                    </ThemedText>
+                  </View>
+                ) : null}
 
-            <TextInput
-              value={senha}
-              onChangeText={setSenha}
-              placeholder="Senha (mín. 4 caracteres)"
-              placeholderTextColor={tema.textSecondary}
-              secureTextEntry
-              onSubmitEditing={() => void enviarFormulario()}
-              style={estiloInput}
-            />
+                <TextInput
+                  value={codigo}
+                  onChangeText={setCodigo}
+                  placeholder="000000"
+                  placeholderTextColor={tema.textSecondary}
+                  keyboardType="numeric"
+                  maxLength={6}
+                  onSubmitEditing={() => void enviarFormulario()}
+                  style={[estiloInput, styles.inputCodigo]}
+                />
 
-            {erro ? (
-              <ThemedText type="small" style={{ color: tema.consistencia }}>
-                {erro}
-              </ThemedText>
-            ) : null}
+                {erro ? (
+                  <ThemedText type="small" style={{ color: tema.consistencia }}>
+                    {erro}
+                  </ThemedText>
+                ) : null}
 
-            <Botao
-              rotulo={
-                ocupado
-                  ? 'Aguarde...'
-                  : modo === 'cadastro'
-                    ? 'Criar conta'
-                    : 'Entrar'
-              }
-              desabilitado={ocupado}
-              onPress={() => void enviarFormulario()}
-            />
+                <Botao
+                  icone="checkmark"
+                  rotulo={ocupado ? 'Verificando...' : 'Confirmar código'}
+                  desabilitado={ocupado}
+                  onPress={() => void enviarFormulario()}
+                />
+
+                <View style={styles.linhaAcoes}>
+                  <View style={styles.flex1}>
+                    <Botao
+                      rotulo="Reenviar"
+                      variante="secundario"
+                      onPress={() => void reenviarCodigo()}
+                    />
+                  </View>
+                  <View style={styles.flex1}>
+                    <Botao
+                      rotulo="Voltar"
+                      variante="ghost"
+                      onPress={() => setEtapaCodigo(false)}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : (
+              <>
+                {modo === 'cadastro' ? (
+                  <TextInput
+                    value={nome}
+                    onChangeText={setNome}
+                    placeholder="Seu nome"
+                    placeholderTextColor={tema.textSecondary}
+                    style={estiloInput}
+                  />
+                ) : null}
+
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="E-mail"
+                  placeholderTextColor={tema.textSecondary}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  style={estiloInput}
+                />
+
+                {modo !== 'codigo' ? (
+                  <TextInput
+                    value={senha}
+                    onChangeText={setSenha}
+                    placeholder="Senha (mín. 4 caracteres)"
+                    placeholderTextColor={tema.textSecondary}
+                    secureTextEntry
+                    onSubmitEditing={() => void enviarFormulario()}
+                    style={estiloInput}
+                  />
+                ) : null}
+
+                {erro ? (
+                  <ThemedText type="small" style={{ color: tema.consistencia }}>
+                    {erro}
+                  </ThemedText>
+                ) : null}
+
+                <Botao
+                  icone={modo === 'codigo' ? 'mail-outline' : undefined}
+                  rotulo={
+                    ocupado
+                      ? 'Aguarde...'
+                      : modo === 'entrar'
+                        ? 'Entrar'
+                        : 'Enviar código para o e-mail'
+                  }
+                  desabilitado={ocupado}
+                  onPress={() => void enviarFormulario()}
+                />
+              </>
+            )}
 
             <View style={styles.divisorRow}>
               <View style={[styles.divisorLinha, { backgroundColor: tema.border }]} />
@@ -277,11 +396,7 @@ export default function LoginScreen() {
               desabilitado={ocupado}
               onPress={() => void confirmarGoogleDemo()}
             />
-            <Botao
-              rotulo="Cancelar"
-              variante="ghost"
-              onPress={() => setModalGoogle(false)}
-            />
+            <Botao rotulo="Cancelar" variante="ghost" onPress={() => setModalGoogle(false)} />
           </View>
         </View>
       </Modal>
@@ -327,6 +442,21 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     fontSize: 15,
   },
+  inputCodigo: {
+    textAlign: 'center',
+    fontSize: 22,
+    fontWeight: '700',
+    letterSpacing: 6,
+  },
+  caixaDemoEmail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    padding: Spacing.two,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  linhaAcoes: { flexDirection: 'row', gap: Spacing.two },
   divisorRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   divisorLinha: { flex: 1, height: 1 },
   modalFundo: {

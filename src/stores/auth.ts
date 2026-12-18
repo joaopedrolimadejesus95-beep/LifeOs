@@ -7,9 +7,12 @@ import {
   cadastrarUsuarioLocal,
   definirSessaoLocal,
   entrarComGoogleDemo,
+  entrarOuCriarPorCodigoEmail,
   entrarUsuarioLocal,
+  gerarCodigoEmail,
   listarUsuariosLocais,
   obterSessaoLocal,
+  validarCodigoEmail,
   type UsuarioLocal,
 } from '@/lib/bancoLocal';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
@@ -26,6 +29,14 @@ type EstadoAuth = {
   iniciar: () => () => void;
   cadastrarComEmail: (nome: string, email: string, senha: string) => Promise<boolean>;
   entrarComEmail: (email: string, senha: string) => Promise<boolean>;
+  solicitarCodigoPorEmail: (email: string) => Promise<{ enviado: boolean; codigoDemo?: string }>;
+  confirmarCadastroComCodigo: (params: {
+    nome: string;
+    email: string;
+    senha: string;
+    codigo: string;
+  }) => Promise<boolean>;
+  entrarComCodigoEmail: (params: { email: string; codigo: string }) => Promise<boolean>;
   entrarComGoogle: (demo?: { nome: string; email: string }) => Promise<boolean>;
   entrarModoDemo: () => Promise<void>;
   sair: () => Promise<void>;
@@ -42,7 +53,7 @@ function usuarioDeSessao(sessao: Session): UsuarioLocal {
   };
 }
 
-export const useAuth = create<EstadoAuth>((set) => ({
+export const useAuth = create<EstadoAuth>((set, get) => ({
   sessao: null,
   usuarioAtual: null,
   contasSalvas: [],
@@ -139,6 +150,51 @@ export const useAuth = create<EstadoAuth>((set) => ({
       return true;
     } catch (e) {
       set({ erro: e instanceof Error ? e.message : 'E-mail ou senha inválidos.' });
+      return false;
+    }
+  },
+
+  solicitarCodigoPorEmail: async (email) => {
+    set({ erro: null });
+    try {
+      const codigo = await gerarCodigoEmail(email);
+      if (supabaseConfigurado) {
+        try {
+          const { error } = await supabase.functions.invoke('enviar-resumo-email', {
+            body: { para: email.trim().toLowerCase(), tipo: 'codigo', codigo },
+          });
+          if (!error) return { enviado: true };
+        } catch {
+          // Fallback para modo demonstração se Edge Function não estiver publicada
+        }
+      }
+      return { enviado: true, codigoDemo: codigo };
+    } catch (e) {
+      set({ erro: e instanceof Error ? e.message : 'Não foi possível enviar o código.' });
+      return { enviado: false };
+    }
+  },
+
+  confirmarCadastroComCodigo: async ({ nome, email, senha, codigo }) => {
+    set({ erro: null });
+    try {
+      await validarCodigoEmail(email, codigo);
+      return await get().cadastrarComEmail(nome, email, senha);
+    } catch (e) {
+      set({ erro: e instanceof Error ? e.message : 'Código inválido.' });
+      return false;
+    }
+  },
+
+  entrarComCodigoEmail: async ({ email, codigo }) => {
+    set({ erro: null });
+    try {
+      const usuario = await entrarOuCriarPorCodigoEmail({ email, codigo });
+      const contasSalvas = await listarUsuariosLocais();
+      set({ usuarioAtual: usuario, contasSalvas, modoDemo: false });
+      return true;
+    } catch (e) {
+      set({ erro: e instanceof Error ? e.message : 'Código inválido.' });
       return false;
     }
   },

@@ -5,9 +5,12 @@ import {
   cadastrarUsuarioLocal,
   definirSessaoLocal,
   entrarComGoogleDemo,
+  entrarOuCriarPorCodigoEmail,
   entrarUsuarioLocal,
+  gerarCodigoEmail,
   listarUsuariosLocais,
   obterSessaoLocal,
+  validarCodigoEmail,
 } from '@/lib/bancoLocal';
 
 describe('bancoLocal.ts', () => {
@@ -51,5 +54,27 @@ describe('bancoLocal.ts', () => {
 
     const todos = await listarUsuariosLocais();
     assert.equal(todos.filter((u) => u.email === 'joao@gmail.com').length, 1);
+  });
+
+  it('gera, valida código de 6 dígitos e faz login sem senha por e-mail', async () => {
+    const codigo = await gerarCodigoEmail('codigo@lifeos.app');
+    assert.match(codigo, /^\d{6}$/);
+
+    await assert.rejects(
+      () => validarCodigoEmail('codigo@lifeos.app', '000000'),
+      /Código incorreto/
+    );
+
+    const usuario = await entrarOuCriarPorCodigoEmail({
+      email: 'codigo@lifeos.app',
+      codigo,
+    });
+    assert.equal(usuario.email, 'codigo@lifeos.app');
+    assert.equal(usuario.emailVerificado, true);
+
+    await assert.rejects(
+      () => validarCodigoEmail('codigo@lifeos.app', codigo),
+      /Nenhum código ativo/
+    );
   });
 });

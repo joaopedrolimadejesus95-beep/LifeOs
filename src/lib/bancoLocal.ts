@@ -7,12 +7,20 @@ export type UsuarioLocal = {
   nome: string;
   email: string;
   provedor: 'email' | 'google' | 'demo';
+  emailVerificado?: boolean;
   senhaHash?: string;
   criadoEm: string;
 };
 
+type CodigoPendente = {
+  email: string;
+  codigo: string;
+  expiraEm: number;
+};
+
 const CHAVE_USUARIOS = 'lifeos_db_usuarios_v1';
 const CHAVE_SESSAO_ATUAL = 'lifeos_db_sessao_v1';
+const CHAVE_CODIGOS = 'lifeos_db_codigos_v1';
 
 async function lerBruto(chave: string): Promise<string | null> {
   try {
@@ -101,10 +109,75 @@ export async function cadastrarUsuarioLocal(params: {
     nome,
     email,
     provedor: 'email',
+    emailVerificado: true,
     senhaHash: await hashSenha(senha),
     criadoEm: new Date().toISOString(),
   };
 
+  await salvarUsuariosLocais([...usuarios, novo]);
+  await definirSessaoLocal(novo.id);
+  return novo;
+}
+
+export async function gerarCodigoEmail(emailBruto: string): Promise<string> {
+  const email = emailBruto.trim().toLowerCase();
+  if (!email.includes('@') || !email.includes('.')) {
+    throw new Error('Informe um e-mail válido.');
+  }
+  const codigo = String(Math.floor(100000 + Math.random() * 900000));
+  const bruto = await lerBruto(CHAVE_CODIGOS);
+  const lista: CodigoPendente[] = bruto ? (JSON.parse(bruto) as CodigoPendente[]) : [];
+  const filtrada = lista.filter((c) => c.email !== email && c.expiraEm > Date.now());
+  filtrada.push({ email, codigo, expiraEm: Date.now() + 10 * 60 * 1000 });
+  await gravarBruto(CHAVE_CODIGOS, JSON.stringify(filtrada));
+  return codigo;
+}
+
+export async function validarCodigoEmail(emailBruto: string, codigoDigitado: string): Promise<void> {
+  const email = emailBruto.trim().toLowerCase();
+  const bruto = await lerBruto(CHAVE_CODIGOS);
+  const lista: CodigoPendente[] = bruto ? (JSON.parse(bruto) as CodigoPendente[]) : [];
+  const registro = lista.find((c) => c.email === email);
+
+  if (!registro) throw new Error('Nenhum código ativo para este e-mail. Solicite um novo.');
+  if (Date.now() > registro.expiraEm) throw new Error('Código expirado. Solicite um novo.');
+  if (registro.codigo !== codigoDigitado.trim()) throw new Error('Código incorreto.');
+
+  await gravarBruto(
+    CHAVE_CODIGOS,
+    JSON.stringify(lista.filter((c) => c.email !== email))
+  );
+}
+
+export async function entrarOuCriarPorCodigoEmail(params: {
+  email: string;
+  codigo: string;
+  nome?: string;
+}): Promise<UsuarioLocal> {
+  await validarCodigoEmail(params.email, params.codigo);
+  const email = params.email.trim().toLowerCase();
+  const usuarios = await listarUsuariosLocais();
+  const existente = usuarios.find((u) => u.email === email);
+
+  if (existente) {
+    const atualizado = existente.emailVerificado
+      ? existente
+      : { ...existente, emailVerificado: true };
+    if (!existente.emailVerificado) {
+      await salvarUsuariosLocais(usuarios.map((u) => (u.id === existente.id ? atualizado : u)));
+    }
+    await definirSessaoLocal(atualizado.id);
+    return atualizado;
+  }
+
+  const novo: UsuarioLocal = {
+    id: `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    nome: params.nome?.trim() || email.split('@')[0],
+    email,
+    provedor: 'email',
+    emailVerificado: true,
+    criadoEm: new Date().toISOString(),
+  };
   await salvarUsuariosLocais([...usuarios, novo]);
   await definirSessaoLocal(novo.id);
   return novo;
