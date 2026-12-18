@@ -128,6 +128,7 @@ export function gerarBlocosDoDia(params: {
       duracao_min: duracao,
       status: 'pendente',
       nota: null,
+      entrega_id: entregaUrgente.id,
     });
   } else if (entregaProxima) {
     const duracao = modo === 'padrao' ? 20 : modo === 'reduzido' ? 15 : 10;
@@ -139,6 +140,7 @@ export function gerarBlocosDoDia(params: {
       duracao_min: duracao,
       status: 'pendente',
       nota: null,
+      entrega_id: entregaProxima.id,
     });
   }
 
@@ -164,6 +166,7 @@ export function gerarBlocosDoDia(params: {
       duracao_min: duracao,
       status: 'pendente',
       nota: null,
+      treino_id: treinoDoDia.id,
     });
   }
 
@@ -189,6 +192,7 @@ export function gerarBlocosDoDia(params: {
       duracao_min: duracao,
       status: 'pendente',
       nota: null,
+      materia_id: materia.id,
     });
   }
 

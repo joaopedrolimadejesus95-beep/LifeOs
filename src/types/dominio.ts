@@ -51,6 +51,9 @@ export type Bloco = {
   duracao_min: number;
   status: StatusBloco;
   nota?: string | null;
+  treino_id?: string;
+  materia_id?: string;
+  entrega_id?: string;
 };
 
 export type Dia = {

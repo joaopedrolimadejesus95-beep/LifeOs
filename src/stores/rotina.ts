@@ -464,8 +464,22 @@ export const useRotina = create<EstadoRotina>((set, get) => {
             criadoEm: new Date().toISOString(),
           })
         );
+        const materias = alvo.materia_id
+          ? s.materias.map((m) =>
+              m.id === alvo.materia_id ? { ...m, ultimo_estudo: s.diaAtual!.data } : m
+            )
+          : s.materias;
+        const entregas =
+          alvo.entrega_id && !alvo.titulo.startsWith('Preparar:')
+            ? s.entregas.map((e) =>
+                e.id === alvo.entrega_id ? { ...e, concluida: true } : e
+              )
+            : s.entregas;
+
         return {
           diaAtual: { ...s.diaAtual, blocos },
+          materias,
+          entregas,
           eventosXp: [...(s.eventosXp ?? []), ...novosEventos],
         };
       }),
