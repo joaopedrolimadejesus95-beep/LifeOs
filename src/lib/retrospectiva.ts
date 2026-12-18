@@ -7,6 +7,7 @@ export type PeriodoRetrospectiva = 'semana' | 'mes' | 'tudo';
 export type DadosRetrospectiva = {
   periodo: PeriodoRetrospectiva;
   rotuloPeriodo: string;
+  tituloArquetipo: string;
   sequenciaDias: number;
   diasAtivos: number;
   acoesConcluidas: number;
@@ -33,17 +34,47 @@ function filtrarPorPeriodo(
   return eventos.filter((e) => e.data >= limiteISO);
 }
 
-function escolherFrase(dados: {
+function escolherNarrativa(dados: {
+  sequenciaDias: number;
   diasAtivos: number;
   diasModoAdaptado: number;
   corpoXp: number;
   focoXp: number;
-}): string {
-  if (dados.diasAtivos === 0) return 'Todo grande ritmo começa no primeiro bloco.';
-  if (dados.diasModoAdaptado >= 2) return 'Constância mesmo nos dias pesados.';
-  if (dados.corpoXp > 0 && dados.focoXp > 0) return 'Trabalho, treino e estudo no mesmo ritmo.';
-  if (dados.corpoXp > 0) return 'Corpo em movimento, mente em dia.';
-  return 'Um bloco de cada vez, sem culpa.';
+}): { tituloArquetipo: string; fraseDestaque: string } {
+  if (dados.diasAtivos === 0) {
+    return {
+      tituloArquetipo: 'NOVO COMEÇO',
+      fraseDestaque: 'Sem pressão: o primeiro passo de hoje já muda sua semana.',
+    };
+  }
+  if (dados.sequenciaDias >= 7) {
+    return {
+      tituloArquetipo: 'INVICTO',
+      fraseDestaque: 'Constância rara: você manteve o ritmo mesmo com a rotina cheia.',
+    };
+  }
+  if (dados.diasModoAdaptado >= 2) {
+    return {
+      tituloArquetipo: 'INABALÁVEL',
+      fraseDestaque: 'Mesmo nos dias mais cansativos, você adaptou e não desistiu.',
+    };
+  }
+  if (dados.corpoXp > 0 && dados.focoXp > 0) {
+    return {
+      tituloArquetipo: 'CORPO & MENTE',
+      fraseDestaque: 'Trabalho, treino e estudos avançando no mesmo ritmo.',
+    };
+  }
+  if (dados.corpoXp > 0) {
+    return {
+      tituloArquetipo: 'EM MOVIMENTO',
+      fraseDestaque: 'Disciplina no corpo que dá energia para o resto do dia.',
+    };
+  }
+  return {
+    tituloArquetipo: 'NO RITMO',
+    fraseDestaque: 'Cada bloco concluído constrói sua melhor versão.',
+  };
 }
 
 export function gerarDadosRetrospectiva(params: {
@@ -76,8 +107,9 @@ export function gerarDadosRetrospectiva(params: {
   const xpTotal = focoXp + corpoXp + consistenciaXp;
   const sequenciaDias = calcularSequencia(params.eventosXp, hojeISO);
   const entregasConcluidas = params.entregas.filter((e) => e.concluida).length;
-  // Cada bloco concluído gera 2 eventos (barra principal + consistência), exceto descanso/entrega (1)
-  const acoesConcluidas = filtrados.filter((e) => e.barra !== 'consistencia' || e.selo === 'descanso_consciente').length;
+  const acoesConcluidas = filtrados.filter(
+    (e) => e.barra !== 'consistencia' || e.selo === 'descanso_consciente'
+  ).length;
 
   const rotuloPeriodo =
     params.periodo === 'semana'
@@ -86,9 +118,18 @@ export function gerarDadosRetrospectiva(params: {
         ? 'ÚLTIMOS 30 DIAS'
         : 'JORNADA COMPLETA';
 
+  const narrativa = escolherNarrativa({
+    sequenciaDias,
+    diasAtivos: datasAtivas.size,
+    diasModoAdaptado: datasAdaptadas.size,
+    corpoXp,
+    focoXp,
+  });
+
   return {
     periodo: params.periodo,
     rotuloPeriodo,
+    tituloArquetipo: narrativa.tituloArquetipo,
     sequenciaDias,
     diasAtivos: datasAtivas.size,
     acoesConcluidas,
@@ -99,11 +140,6 @@ export function gerarDadosRetrospectiva(params: {
     corpoXp,
     consistenciaXp,
     nivelGeral: calcularNivel(xpTotal).nivel,
-    fraseDestaque: escolherFrase({
-      diasAtivos: datasAtivas.size,
-      diasModoAdaptado: datasAdaptadas.size,
-      corpoXp,
-      focoXp,
-    }),
+    fraseDestaque: narrativa.fraseDestaque,
   };
 }

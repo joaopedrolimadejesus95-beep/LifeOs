@@ -61,6 +61,7 @@ describe('retrospectiva.ts', () => {
     });
 
     assert.equal(res.rotuloPeriodo, 'ÚLTIMOS 7 DIAS');
+    assert.equal(res.tituloArquetipo, 'CORPO & MENTE');
     assert.equal(res.sequenciaDias, 2);
     assert.equal(res.diasAtivos, 2);
     assert.equal(res.diasModoAdaptado, 1);
@@ -69,7 +70,7 @@ describe('retrospectiva.ts', () => {
     assert.equal(res.consistenciaXp, 7);
     assert.equal(res.xpTotal, 25);
     assert.equal(res.entregasConcluidas, 1);
-    assert.equal(res.fraseDestaque, 'Trabalho, treino e estudo no mesmo ritmo.');
+    assert.equal(res.fraseDestaque, 'Trabalho, treino e estudos avançando no mesmo ritmo.');
   });
 
   it('inclui eventos mais antigos quando o período é mês ou tudo', () => {
