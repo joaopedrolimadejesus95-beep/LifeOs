@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { Botao, Cartao, type NomeIcone } from '@/components/cartao';
@@ -91,6 +92,18 @@ export default function ProgressoScreen() {
           rotulo="Consistência"
           cor={tema.consistencia}
           pontos={barras.consistencia}
+        />
+      </Cartao>
+
+      <Cartao corBordaLateral={tema.accent}>
+        <ThemedText type="smallBold">Retrospectiva para Stories</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">
+          Gere seu card 9:16 da semana ou do mês para postar no Instagram.
+        </ThemedText>
+        <Botao
+          icone="share-social-outline"
+          rotulo="Gerar card para Stories"
+          onPress={() => router.push('/retrospectiva')}
         />
       </Cartao>
 

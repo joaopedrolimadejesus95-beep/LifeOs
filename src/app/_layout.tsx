@@ -38,6 +38,7 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="foco" options={{ presentation: 'modal' }} />
             <Stack.Screen name="integracoes" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="retrospectiva" options={{ presentation: 'modal' }} />
           </Stack.Protected>
           <Stack.Protected guard={!logado}>
             <Stack.Screen name="login" />
