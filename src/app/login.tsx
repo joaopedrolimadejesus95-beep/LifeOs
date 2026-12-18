@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -210,8 +211,16 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           <View style={styles.marca}>
-            <View style={[styles.iconeMarca, { backgroundColor: tema.accentSoft }]}>
-              <Ionicons name="pulse" size={28} color={tema.accentText} />
+            <View
+              style={[
+                styles.iconeMarca,
+                { backgroundColor: tema.backgroundElement, borderColor: tema.border },
+              ]}>
+              <Image
+                source={require('../../assets/images/brand-pulso.png')}
+                style={styles.imagemMarca}
+                resizeMode="contain"
+              />
             </View>
             <ThemedText type="pageTitle" style={styles.logo}>
               LifeOs
@@ -518,13 +527,15 @@ const styles = StyleSheet.create({
   },
   marca: { alignItems: 'center', gap: Spacing.one, marginBottom: Spacing.one },
   iconeMarca: {
-    width: 52,
-    height: 52,
+    width: 56,
+    height: 56,
     borderRadius: Radius.lg,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.one,
   },
+  imagemMarca: { width: 38, height: 38 },
   logo: { fontSize: 28, lineHeight: 34, fontWeight: '700' },
   centro: { textAlign: 'center' },
   input: {
