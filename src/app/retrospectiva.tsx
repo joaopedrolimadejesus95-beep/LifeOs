@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { type ComponentRef, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 
@@ -58,12 +58,16 @@ const ESTILOS: EstiloStory[] = [
   },
 ];
 
-function baixarPngWeb(dados: DadosRetrospectiva, estilo: EstiloStory, nomeUsuario: string) {
+function desenharCanvasWeb(
+  dados: DadosRetrospectiva,
+  estilo: EstiloStory,
+  nomeUsuario: string
+): HTMLCanvasElement | null {
   const canvas = document.createElement('canvas');
   canvas.width = 1080;
   canvas.height = 1920;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return null;
 
   // Fundo 9:16
   ctx.fillStyle = estilo.fundo;
@@ -154,10 +158,40 @@ function baixarPngWeb(dados: DadosRetrospectiva, estilo: EstiloStory, nomeUsuari
   ctx.font = '28px sans-serif';
   ctx.fillText(`Nível ${dados.nivelGeral} · lifeos.app`, 96, 1810);
 
+  return canvas;
+}
+
+async function compartilharOuBaixarWeb(
+  dados: DadosRetrospectiva,
+  estilo: EstiloStory,
+  nomeUsuario: string
+): Promise<'shared' | 'downloaded'> {
+  const canvas = desenharCanvasWeb(dados, estilo, nomeUsuario);
+  if (!canvas) throw new Error('Canvas indisponível');
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/png')
+  );
+
+  if (blob && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    const file = new File([blob], `lifeos-retrospectiva-${dados.periodo}.png`, {
+      type: 'image/png',
+    });
+    if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        files: [file],
+        title: 'Minha retrospectiva no LifeOs',
+        text: `${dados.sequenciaDias} dia(s) seguidos no LifeOs!`,
+      });
+      return 'shared';
+    }
+  }
+
   const link = document.createElement('a');
   link.download = `lifeos-retrospectiva-${dados.periodo}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
+  return 'downloaded';
 }
 
 export default function RetrospectivaScreen() {
@@ -183,8 +217,12 @@ export default function RetrospectivaScreen() {
     setExportando(true);
     try {
       if (Platform.OS === 'web') {
-        baixarPngWeb(dados, estilo, nomeUsuario);
-        setStatus('✓ Imagem 1080×1920 baixada! É só postar nos Stories.');
+        const modoWeb = await compartilharOuBaixarWeb(dados, estilo, nomeUsuario);
+        setStatus(
+          modoWeb === 'shared'
+            ? '✓ Imagem compartilhada!'
+            : '✓ Imagem 1080×1920 baixada! É só postar no Status do WhatsApp ou Instagram Stories.'
+        );
         return;
       }
 
@@ -199,13 +237,24 @@ export default function RetrospectivaScreen() {
       }
       await Sharing.shareAsync(uri, {
         mimeType: 'image/png',
-        dialogTitle: 'Postar retrospectiva no Instagram Stories',
+        dialogTitle: 'Compartilhar no WhatsApp, Instagram Stories...',
       });
     } catch {
       setStatus('Não foi possível gerar a imagem. Toque em "Tela cheia" para tirar print.');
     } finally {
       setExportando(false);
     }
+  };
+
+  const compartilharWhatsAppTexto = async () => {
+    const mensagem = [
+      `📊 *LifeOs · ${dados.rotuloPeriodo}*`,
+      `🔥 ${dados.sequenciaDias} ${dados.sequenciaDias === 1 ? 'dia seguido' : 'dias seguidos'}`,
+      `🧠 Foco: ${dados.focoXp} XP · 💪 Corpo: ${dados.corpoXp} XP · 🛡️ Consistência: ${dados.consistenciaXp} XP`,
+      `_${dados.fraseDestaque}_`,
+    ].join('\n');
+    const url = `https://wa.me/?text=${encodeURIComponent(mensagem)}`;
+    await Linking.openURL(url);
   };
 
   return (
@@ -384,21 +433,25 @@ export default function RetrospectivaScreen() {
               </ThemedText>
             ) : null}
             <Botao
-              icone={Platform.OS === 'web' ? 'download-outline' : 'share-social-outline'}
+              icone="share-social-outline"
               rotulo={
                 exportando
                   ? 'Gerando imagem...'
-                  : Platform.OS === 'web'
-                    ? 'Baixar PNG para Stories'
-                    : 'Postar nos Stories'
+                  : 'Compartilhar imagem (Stories / WhatsApp)'
               }
               desabilitado={exportando}
               onPress={() => void compartilharStories()}
             />
             <Botao
+              icone="logo-whatsapp"
+              rotulo="Enviar resumo no WhatsApp"
+              variante="secundario"
+              onPress={() => void compartilharWhatsAppTexto()}
+            />
+            <Botao
               icone="expand-outline"
               rotulo="Modo tela cheia (para print)"
-              variante="secundario"
+              variante="ghost"
               onPress={() => setTelaCheia(true)}
             />
           </View>
