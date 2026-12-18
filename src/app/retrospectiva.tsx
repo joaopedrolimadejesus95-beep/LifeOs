@@ -18,66 +18,69 @@ import {
 import { useAuth } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
 
-type EstiloStory = {
-  id: 'midnight' | 'aurora' | 'solar';
+type EstiloWrapped = {
+  id: 'wrapped' | 'electric' | 'sunset';
   rotulo: string;
   fundo: string;
   cartao: string;
   borda: string;
-  destaque: string;
+  principal: string;
   secundaria: string;
+  terciaria: string;
 };
 
-const ESTILOS: EstiloStory[] = [
+const ESTILOS: EstiloWrapped[] = [
   {
-    id: 'midnight',
-    rotulo: 'Midnight',
-    fundo: '#090D1A',
-    cartao: '#131A30',
-    borda: '#29355C',
-    destaque: '#637BFF',
-    secundaria: '#2DD4BF',
+    id: 'wrapped',
+    rotulo: 'Wrapped',
+    fundo: '#101014',
+    cartao: '#1A1A22',
+    borda: '#2C2C38',
+    principal: '#1ED760',
+    secundaria: '#C084FC',
+    terciaria: '#F472B6',
   },
   {
-    id: 'aurora',
-    rotulo: 'Aurora',
-    fundo: '#061517',
-    cartao: '#0E2429',
-    borda: '#1F4B53',
-    destaque: '#2DD4BF',
-    secundaria: '#A7F3D0',
+    id: 'electric',
+    rotulo: 'Electric',
+    fundo: '#090F24',
+    cartao: '#121B3A',
+    borda: '#24346B',
+    principal: '#38BDF8',
+    secundaria: '#34D399',
+    terciaria: '#818CF8',
   },
   {
-    id: 'solar',
-    rotulo: 'Solar',
-    fundo: '#151008',
-    cartao: '#241B0D',
-    borda: '#45341A',
-    destaque: '#FBBF24',
-    secundaria: '#FB923C',
+    id: 'sunset',
+    rotulo: 'Sunset',
+    fundo: '#180D14',
+    cartao: '#26141F',
+    borda: '#4A243B',
+    principal: '#FB7185',
+    secundaria: '#FBBF24',
+    terciaria: '#FB923C',
   },
 ];
 
-const EXEMPLO_CHEIO: DadosRetrospectiva = {
+const EXEMPLO_WRAPPED: DadosRetrospectiva = {
   periodo: 'semana',
-  rotuloPeriodo: 'ÚLTIMOS 7 DIAS',
-  tituloArquetipo: 'INABALÁVEL',
+  rotuloPeriodo: 'RESUMO DA SEMANA',
+  vibeTitulo: 'Sem Quebrar a Corrente',
+  fraseDestaque: 'Você adaptou nos dias cansados em vez de desistir.',
+  tempoFormatado: '5h 20m',
+  totalMinutos: 320,
   sequenciaDias: 6,
   diasAtivos: 6,
-  acoesConcluidas: 11,
+  treinosFeitos: 4,
+  estudosFeitos: 5,
   diasModoAdaptado: 2,
   entregasConcluidas: 2,
-  xpTotal: 145,
-  focoXp: 60,
-  corpoXp: 48,
-  consistenciaXp: 37,
-  nivelGeral: 3,
-  fraseDestaque: 'Mesmo nos dias mais cansativos, você adaptou e não desistiu.',
+  destaquePrincipal: 'Cálculo II',
 };
 
-function desenharCanvasWeb(
+function desenharCanvasWrapped(
   dados: DadosRetrospectiva,
-  estilo: EstiloStory,
+  estilo: EstiloWrapped,
   nomeUsuario: string
 ): HTMLCanvasElement | null {
   const canvas = document.createElement('canvas');
@@ -89,61 +92,66 @@ function desenharCanvasWeb(
   ctx.fillStyle = estilo.fundo;
   ctx.fillRect(0, 0, 1080, 1920);
 
-  const grad1 = ctx.createRadialGradient(880, 260, 20, 880, 260, 560);
-  grad1.addColorStop(0, `${estilo.destaque}44`);
+  // Formas orgânicas estilo Wrapped
+  const grad1 = ctx.createRadialGradient(900, 260, 20, 900, 260, 600);
+  grad1.addColorStop(0, `${estilo.principal}44`);
   grad1.addColorStop(1, 'transparent');
   ctx.fillStyle = grad1;
-  ctx.fillRect(0, 0, 1080, 1000);
+  ctx.fillRect(0, 0, 1080, 1050);
 
-  const grad2 = ctx.createRadialGradient(180, 1520, 20, 180, 1520, 520);
-  grad2.addColorStop(0, `${estilo.secundaria}2E`);
+  const grad2 = ctx.createRadialGradient(160, 1500, 20, 160, 1500, 560);
+  grad2.addColorStop(0, `${estilo.secundaria}36`);
   grad2.addColorStop(1, 'transparent');
   ctx.fillStyle = grad2;
-  ctx.fillRect(0, 900, 1080, 1020);
+  ctx.fillRect(0, 850, 1080, 1070);
 
-  // Cabeçalho
-  ctx.fillStyle = '#F4F6FA';
+  // Topo
+  ctx.fillStyle = '#F8FAFC';
   ctx.font = 'bold 46px sans-serif';
-  ctx.fillText('LifeOs', 96, 160);
+  ctx.fillText('LifeOs', 96, 156);
 
-  ctx.fillStyle = estilo.destaque;
+  ctx.fillStyle = estilo.principal;
   ctx.font = 'bold 26px sans-serif';
-  ctx.fillText(`${dados.rotuloPeriodo} · NÍVEL ${dados.nivelGeral}`, 96, 212);
+  ctx.fillText(dados.rotuloPeriodo, 96, 208);
 
   ctx.fillStyle = '#94A3B8';
   ctx.font = '32px sans-serif';
-  ctx.fillText(`@${nomeUsuario.toLowerCase()}`, 96, 264);
+  ctx.fillText(`@${nomeUsuario.toLowerCase()}`, 96, 260);
 
-  // Arquétipo + Hero
+  // Hero: Tempo dedicado em você
   ctx.fillStyle = estilo.secundaria;
-  ctx.font = 'bold 34px sans-serif';
-  ctx.fillText(dados.tituloArquetipo, 96, 385);
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText('TEMPO DEDICADO EM VOCÊ', 96, 390);
 
-  ctx.fillStyle = estilo.destaque;
-  ctx.font = 'bold 210px sans-serif';
-  ctx.fillText(String(dados.sequenciaDias), 96, 585);
+  ctx.fillStyle = estilo.principal;
+  ctx.font = 'bold 165px sans-serif';
+  ctx.fillText(dados.tempoFormatado, 96, 555);
 
-  ctx.fillStyle = '#F4F6FA';
-  ctx.font = 'bold 52px sans-serif';
-  ctx.fillText(dados.sequenciaDias === 1 ? 'dia seguido' : 'dias seguidos', 96, 658);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = 'bold 40px sans-serif';
+  ctx.fillText(`em ${dados.diasAtivos} ${dados.diasAtivos === 1 ? 'dia ativo' : 'dias ativos'}`, 96, 630);
 
   ctx.fillStyle = '#CBD5E1';
-  ctx.font = '36px sans-serif';
-  ctx.fillText(dados.fraseDestaque.slice(0, 48), 96, 738);
+  ctx.font = '34px sans-serif';
+  ctx.fillText(dados.fraseDestaque.slice(0, 48), 96, 704);
   if (dados.fraseDestaque.length > 48) {
-    ctx.fillText(dados.fraseDestaque.slice(48).trim(), 96, 788);
+    ctx.fillText(dados.fraseDestaque.slice(48).trim(), 96, 752);
   }
 
-  // Pilares com barra proporcional
-  const maxPilar = Math.max(10, dados.focoXp, dados.corpoXp, dados.consistenciaXp);
-  const pilares = [
-    { titulo: 'FOCO', valor: dados.focoXp, cor: '#818CF8' },
-    { titulo: 'CORPO', valor: dados.corpoXp, cor: '#2DD4BF' },
-    { titulo: 'CONSISTÊNCIA', valor: dados.consistenciaXp, cor: '#FBBF24' },
+  // Top 3 editorial estilo Spotify Wrapped
+  const topLinhas = [
+    { num: '01', label: 'SEU DESTAQUE', valor: dados.destaquePrincipal, cor: estilo.principal },
+    {
+      num: '02',
+      label: 'ESTUDOS & TREINOS',
+      valor: `${dados.estudosFeitos} estudos · ${dados.treinosFeitos} treinos`,
+      cor: estilo.secundaria,
+    },
+    { num: '03', label: 'SUA VIBE', valor: dados.vibeTitulo, cor: estilo.terciaria },
   ];
 
-  pilares.forEach((p, idx) => {
-    const y = 860 + idx * 195;
+  topLinhas.forEach((item, idx) => {
+    const y = 850 + idx * 195;
     ctx.fillStyle = estilo.cartao;
     ctx.strokeStyle = estilo.borda;
     ctx.lineWidth = 3;
@@ -152,61 +160,53 @@ function desenharCanvasWeb(
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = p.cor;
-    ctx.font = 'bold 28px sans-serif';
-    ctx.fillText(p.titulo, 144, y + 60);
+    ctx.fillStyle = item.cor;
+    ctx.font = 'bold 54px sans-serif';
+    ctx.fillText(item.num, 138, y + 102);
 
-    ctx.fillStyle = '#F4F6FA';
-    ctx.font = 'bold 46px sans-serif';
-    ctx.fillText(`${p.valor} XP`, 760, y + 64);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(item.label, 245, y + 60);
 
-    // Trilho da barra
-    ctx.fillStyle = '#0B0D11';
-    ctx.beginPath();
-    ctx.roundRect(144, y + 102, 792, 20, 10);
-    ctx.fill();
-
-    const largura = Math.max(36, Math.round((p.valor / maxPilar) * 792));
-    ctx.fillStyle = p.cor;
-    ctx.beginPath();
-    ctx.roundRect(144, y + 102, largura, 20, 10);
-    ctx.fill();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.fillText(item.valor.slice(0, 28), 245, y + 118);
   });
 
-  // Resumo inferior
+  // Bloco inferior de contraste
   ctx.fillStyle = estilo.cartao;
   ctx.beginPath();
-  ctx.roundRect(96, 1480, 888, 190, 28);
+  ctx.roundRect(96, 1480, 888, 185, 28);
   ctx.fill();
 
-  const stats = [
-    { label: 'BLOCOS', val: String(dados.acoesConcluidas) },
-    { label: 'DIAS ATIVOS', val: String(dados.diasAtivos) },
-    { label: 'SEM DESISTIR', val: String(dados.diasModoAdaptado) },
+  const resumo = [
+    { label: 'SEQUÊNCIA', val: `${dados.sequenciaDias}d` },
+    { label: 'DIAS LEVES', val: `${dados.diasModoAdaptado}d` },
+    { label: 'ENTREGAS', val: String(dados.entregasConcluidas) },
   ];
-  stats.forEach((st, i) => {
+  resumo.forEach((st, i) => {
     const x = 156 + i * 285;
-    ctx.fillStyle = '#8B93A7';
-    ctx.font = 'bold 24px sans-serif';
-    ctx.fillText(st.label, x, 1548);
-    ctx.fillStyle = estilo.secundaria;
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText(st.label, x, 1546);
+    ctx.fillStyle = estilo.principal;
     ctx.font = 'bold 58px sans-serif';
-    ctx.fillText(st.val, x, 1622);
+    ctx.fillText(st.val, x, 1618);
   });
 
-  ctx.fillStyle = '#8B93A7';
+  ctx.fillStyle = '#94A3B8';
   ctx.font = '28px sans-serif';
-  ctx.fillText('Dia bom ou cansado, sigo no ritmo · lifeos.app', 96, 1800);
+  ctx.fillText('Seu ritmo, do seu jeito · lifeos.app', 96, 1796);
 
   return canvas;
 }
 
 async function compartilharOuBaixarWeb(
   dados: DadosRetrospectiva,
-  estilo: EstiloStory,
+  estilo: EstiloWrapped,
   nomeUsuario: string
 ): Promise<'shared' | 'downloaded'> {
-  const canvas = desenharCanvasWeb(dados, estilo, nomeUsuario);
+  const canvas = desenharCanvasWrapped(dados, estilo, nomeUsuario);
   if (!canvas) throw new Error('Canvas indisponível');
 
   const blob = await new Promise<Blob | null>((resolve) =>
@@ -214,21 +214,21 @@ async function compartilharOuBaixarWeb(
   );
 
   if (blob && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-    const file = new File([blob], `lifeos-retrospectiva-${dados.periodo}.png`, {
+    const file = new File([blob], `lifeos-wrapped-${dados.periodo}.png`, {
       type: 'image/png',
     });
     if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
       await navigator.share({
         files: [file],
-        title: `LifeOs · ${dados.tituloArquetipo}`,
-        text: `${dados.sequenciaDias} dia(s) seguidos no LifeOs!`,
+        title: `LifeOs · ${dados.vibeTitulo}`,
+        text: `${dados.tempoFormatado} dedicados em mim no LifeOs!`,
       });
       return 'shared';
     }
   }
 
   const link = document.createElement('a');
-  link.download = `lifeos-retrospectiva-${dados.periodo}.png`;
+  link.download = `lifeos-wrapped-${dados.periodo}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
   return 'downloaded';
@@ -241,7 +241,7 @@ export default function RetrospectivaScreen() {
   const usuarioAtual = useAuth((s) => s.usuarioAtual);
 
   const [periodo, setPeriodo] = useState<PeriodoRetrospectiva>('semana');
-  const [estiloId, setEstiloId] = useState<EstiloStory['id']>('midnight');
+  const [estiloId, setEstiloId] = useState<EstiloWrapped['id']>('wrapped');
   const [telaCheia, setTelaCheia] = useState(false);
   const [simularCheio, setSimularCheio] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -251,8 +251,9 @@ export default function RetrospectivaScreen() {
 
   const estilo = ESTILOS.find((e) => e.id === estiloId) ?? ESTILOS[0];
   const dadosReais = gerarDadosRetrospectiva({ eventosXp, entregas, periodo });
-  const dados = simularCheio ? { ...EXEMPLO_CHEIO, periodo, rotuloPeriodo: dadosReais.rotuloPeriodo } : dadosReais;
-  const maxPilar = Math.max(10, dados.focoXp, dados.corpoXp, dados.consistenciaXp);
+  const dados = simularCheio
+    ? { ...EXEMPLO_WRAPPED, periodo, rotuloPeriodo: dadosReais.rotuloPeriodo }
+    : dadosReais;
   const nomeUsuario = usuarioAtual?.nome ? usuarioAtual.nome.split(' ')[0] : 'meu.ritmo';
 
   const compartilharStories = async () => {
@@ -264,7 +265,7 @@ export default function RetrospectivaScreen() {
         setStatus(
           modoWeb === 'shared'
             ? '✓ Imagem compartilhada!'
-            : '✓ Imagem 1080×1920 baixada! É só postar no Status do WhatsApp ou Instagram Stories.'
+            : '✓ Imagem 1080×1920 baixada! É só postar nos Stories ou Status.'
         );
         return;
       }
@@ -288,9 +289,10 @@ export default function RetrospectivaScreen() {
 
   const compartilharWhatsAppTexto = async () => {
     const mensagem = [
-      `🔥 *${dados.tituloArquetipo} · LifeOs (${dados.rotuloPeriodo})*`,
-      `${dados.sequenciaDias} ${dados.sequenciaDias === 1 ? 'dia seguido' : 'dias seguidos'} no ritmo!`,
-      `🧠 Foco: ${dados.focoXp} XP · 💪 Corpo: ${dados.corpoXp} XP · 🛡️ Consistência: ${dados.consistenciaXp} XP`,
+      `✨ *LifeOs · ${dados.rotuloPeriodo}*`,
+      `⏱️ *${dados.tempoFormatado}* dedicados em mim (${dados.diasAtivos} dias ativos)`,
+      `📚 ${dados.estudosFeitos} estudos · 💪 ${dados.treinosFeitos} treinos`,
+      `🎧 Vibe: *${dados.vibeTitulo}* · Destaque: *${dados.destaquePrincipal}*`,
       `_${dados.fraseDestaque}_`,
     ].join('\n');
     await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(mensagem)}`);
@@ -303,7 +305,7 @@ export default function RetrospectivaScreen() {
           <Pressable onPress={() => router.back()} hitSlop={8}>
             <Ionicons name="close" size={24} color={tema.textSecondary} />
           </Pressable>
-          <ThemedText type="smallBold">Retrospectiva Stories</ThemedText>
+          <ThemedText type="smallBold">Seu Resumo</ThemedText>
           <Pressable onPress={() => setTelaCheia(true)} hitSlop={8}>
             <Ionicons name="expand-outline" size={22} color={tema.text} />
           </Pressable>
@@ -357,11 +359,11 @@ export default function RetrospectivaScreen() {
                       styles.pillTema,
                       {
                         backgroundColor: est.cartao,
-                        borderColor: ativo ? est.destaque : est.borda,
+                        borderColor: ativo ? est.principal : est.borda,
                       },
                     ]}>
-                    <View style={[styles.pontoCor, { backgroundColor: est.destaque }]} />
-                    <ThemedText style={{ fontSize: 12, color: '#F4F6FA' }}>{est.rotulo}</ThemedText>
+                    <View style={[styles.pontoCor, { backgroundColor: est.principal }]} />
+                    <ThemedText style={{ fontSize: 12, color: '#F8FAFC' }}>{est.rotulo}</ThemedText>
                   </Pressable>
                 );
               })}
@@ -369,7 +371,7 @@ export default function RetrospectivaScreen() {
           </View>
         ) : null}
 
-        {/* CARD 9:16 PARA STORIES */}
+        {/* CARD 9:16 ESTILO SPOTIFY WRAPPED */}
         <Pressable
           onPress={telaCheia ? () => setTelaCheia(false) : undefined}
           style={styles.storyWrap}>
@@ -380,113 +382,105 @@ export default function RetrospectivaScreen() {
               styles.storyCard,
               { backgroundColor: estilo.fundo, borderColor: estilo.borda },
             ]}>
-            {/* Orbes decorativas para profundidade */}
-            <View style={[styles.orbeTopo, { backgroundColor: `${estilo.destaque}22` }]} />
-            <View style={[styles.orbeBase, { backgroundColor: `${estilo.secundaria}18` }]} />
+            <View style={[styles.orbeTopo, { backgroundColor: `${estilo.principal}24` }]} />
+            <View style={[styles.orbeBase, { backgroundColor: `${estilo.secundaria}20` }]} />
 
-            {/* Topo do Story */}
+            {/* Topo */}
             <View style={styles.storyTopo}>
               <View style={styles.storyMarca}>
-                <View style={[styles.storyIcone, { backgroundColor: `${estilo.destaque}2A` }]}>
-                  <Ionicons name="pulse" size={18} color={estilo.destaque} />
+                <View style={[styles.storyIcone, { backgroundColor: `${estilo.principal}28` }]}>
+                  <Ionicons name="pulse" size={18} color={estilo.principal} />
                 </View>
                 <View>
                   <ThemedText style={styles.storyLogo}>LifeOs</ThemedText>
-                  <ThemedText style={[styles.storyPeriodo, { color: estilo.destaque }]}>
-                    {dados.rotuloPeriodo} · NV {dados.nivelGeral}
+                  <ThemedText style={[styles.storyPeriodo, { color: estilo.principal }]}>
+                    {dados.rotuloPeriodo}
                   </ThemedText>
                 </View>
               </View>
               <ThemedText style={styles.storyUser}>@{nomeUsuario.toLowerCase()}</ThemedText>
             </View>
 
-            {/* Destaque Motivador */}
+            {/* Hero Tempo em você */}
             <View style={styles.storyHero}>
-              <View style={[styles.seloArquetipo, { backgroundColor: `${estilo.secundaria}20` }]}>
-                <Ionicons name="flame" size={13} color={estilo.secundaria} />
-                <ThemedText style={[styles.arquetipoTexto, { color: estilo.secundaria }]}>
-                  {dados.tituloArquetipo}
-                </ThemedText>
-              </View>
-
-              <View style={styles.linhaHero}>
-                <ThemedText style={[styles.storyNumero, { color: estilo.destaque }]}>
-                  {dados.sequenciaDias}
-                </ThemedText>
-                <ThemedText style={styles.storyRotuloHero}>
-                  {dados.sequenciaDias === 1 ? 'dia\nseguido' : 'dias\nseguidos'}
-                </ThemedText>
-              </View>
-
+              <ThemedText style={[styles.heroTag, { color: estilo.secundaria }]}>
+                TEMPO DEDICADO EM VOCÊ
+              </ThemedText>
+              <ThemedText style={[styles.heroNumero, { color: estilo.principal }]}>
+                {dados.tempoFormatado}
+              </ThemedText>
+              <ThemedText style={styles.heroSub}>
+                em {dados.diasAtivos} {dados.diasAtivos === 1 ? 'dia no ritmo' : 'dias no ritmo'}
+              </ThemedText>
               <ThemedText style={styles.storyFrase}>{dados.fraseDestaque}</ThemedText>
             </View>
 
-            {/* 3 Pilares com barra proporcional */}
-            <View style={styles.storyPilares}>
-              <PilarStory
-                titulo="FOCO"
-                xp={dados.focoXp}
-                max={maxPilar}
-                cor="#818CF8"
+            {/* Top 3 estilo Spotify Wrapped */}
+            <View style={styles.listaTop}>
+              <LinhaWrapped
+                numero="01"
+                rotulo="SEU DESTAQUE"
+                valor={dados.destaquePrincipal}
+                cor={estilo.principal}
                 fundo={estilo.cartao}
                 borda={estilo.borda}
               />
-              <PilarStory
-                titulo="CORPO"
-                xp={dados.corpoXp}
-                max={maxPilar}
-                cor="#2DD4BF"
+              <LinhaWrapped
+                numero="02"
+                rotulo="ESTUDOS & TREINOS"
+                valor={`${dados.estudosFeitos} estudos · ${dados.treinosFeitos} treinos`}
+                cor={estilo.secundaria}
                 fundo={estilo.cartao}
                 borda={estilo.borda}
               />
-              <PilarStory
-                titulo="CONSISTÊNCIA"
-                xp={dados.consistenciaXp}
-                max={maxPilar}
-                cor="#FBBF24"
+              <LinhaWrapped
+                numero="03"
+                rotulo="SUA VIBE"
+                valor={dados.vibeTitulo}
+                cor={estilo.terciaria}
                 fundo={estilo.cartao}
                 borda={estilo.borda}
               />
             </View>
 
-            {/* Rodapé de métricas */}
+            {/* Rodapé editorial */}
             <View
               style={[
                 styles.storyResumo,
                 { backgroundColor: estilo.cartao, borderColor: estilo.borda },
               ]}>
               <View style={styles.statBox}>
-                <ThemedText style={styles.statLabel}>BLOCOS</ThemedText>
-                <ThemedText style={[styles.statVal, { color: estilo.secundaria }]}>
-                  {dados.acoesConcluidas}
+                <ThemedText style={styles.statLabel}>SEQUÊNCIA</ThemedText>
+                <ThemedText style={[styles.statVal, { color: estilo.principal }]}>
+                  {dados.sequenciaDias}d
                 </ThemedText>
               </View>
               <View style={styles.statBox}>
-                <ThemedText style={styles.statLabel}>DIAS ATIVOS</ThemedText>
+                <ThemedText style={styles.statLabel}>DIAS LEVES</ThemedText>
                 <ThemedText style={[styles.statVal, { color: estilo.secundaria }]}>
-                  {dados.diasAtivos}
+                  {dados.diasModoAdaptado}d
                 </ThemedText>
               </View>
               <View style={styles.statBox}>
-                <ThemedText style={styles.statLabel}>SEM DESISTIR</ThemedText>
-                <ThemedText style={[styles.statVal, { color: estilo.secundaria }]}>
-                  {dados.diasModoAdaptado}
+                <ThemedText style={styles.statLabel}>ENTREGAS</ThemedText>
+                <ThemedText style={[styles.statVal, { color: estilo.terciaria }]}>
+                  {dados.entregasConcluidas}
                 </ThemedText>
               </View>
             </View>
 
-            <ThemedText style={styles.storyRodape}>
-              Dia bom ou cansado, sigo no ritmo · lifeos.app
-            </ThemedText>
+            <ThemedText style={styles.storyRodape}>Seu ritmo, do seu jeito · lifeos.app</ThemedText>
           </View>
         </Pressable>
 
         {!telaCheia ? (
           <View style={styles.acoes}>
-            {dadosReais.xpTotal === 0 ? (
+            {dadosReais.totalMinutos === 0 ? (
               <Botao
                 icone={simularCheio ? 'refresh-outline' : 'sparkles-outline'}
-                rotulo={simularCheio ? 'Voltar para meus dados reais' : 'Pré-visualizar semana cheia'}
+                rotulo={
+                  simularCheio ? 'Voltar para meus dados reais' : 'Pré-visualizar semana cheia'
+                }
                 variante="ghost"
                 onPress={() => setSimularCheio((v) => !v)}
               />
@@ -529,30 +523,29 @@ export default function RetrospectivaScreen() {
   );
 }
 
-function PilarStory({
-  titulo,
-  xp,
-  max,
+function LinhaWrapped({
+  numero,
+  rotulo,
+  valor,
   cor,
   fundo,
   borda,
 }: {
-  titulo: string;
-  xp: number;
-  max: number;
+  numero: string;
+  rotulo: string;
+  valor: string;
   cor: string;
   fundo: string;
   borda: string;
 }) {
-  const pct = xp > 0 ? Math.max(10, Math.round((xp / max) * 100)) : 4;
   return (
-    <View style={[styles.pilarBox, { backgroundColor: fundo, borderColor: borda }]}>
-      <View style={styles.pilarTopo}>
-        <ThemedText style={[styles.pilarTitulo, { color: cor }]}>{titulo}</ThemedText>
-        <ThemedText style={styles.pilarXp}>{xp} XP</ThemedText>
-      </View>
-      <View style={styles.pilarTrilho}>
-        <View style={[styles.pilarFill, { backgroundColor: cor, width: `${pct}%` }]} />
+    <View style={[styles.topBox, { backgroundColor: fundo, borderColor: borda }]}>
+      <ThemedText style={[styles.topNumero, { color: cor }]}>{numero}</ThemedText>
+      <View style={styles.topTextoWrap}>
+        <ThemedText style={styles.topRotulo}>{rotulo}</ThemedText>
+        <ThemedText style={styles.topValor} numberOfLines={1}>
+          {valor}
+        </ThemedText>
       </View>
     </View>
   );
@@ -616,10 +609,10 @@ const styles = StyleSheet.create({
   },
   orbeTopo: {
     position: 'absolute',
-    width: 240,
-    height: 240,
-    borderRadius: 120,
-    top: -70,
+    width: 250,
+    height: 250,
+    borderRadius: 125,
+    top: -80,
     right: -60,
   },
   orbeBase: {
@@ -627,7 +620,7 @@ const styles = StyleSheet.create({
     width: 220,
     height: 220,
     borderRadius: 110,
-    bottom: -60,
+    bottom: -70,
     left: -70,
   },
   storyTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
@@ -639,37 +632,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  storyLogo: { fontSize: 16, fontWeight: '800', color: '#F4F6FA' },
+  storyLogo: { fontSize: 16, fontWeight: '800', color: '#F8FAFC' },
   storyPeriodo: { fontSize: 10, fontWeight: '700', letterSpacing: 1 },
   storyUser: { fontSize: 12, color: '#94A3B8', fontWeight: '600' },
-  storyHero: { gap: 6 },
-  seloArquetipo: {
-    alignSelf: 'flex-start',
+  storyHero: { gap: 4 },
+  heroTag: { fontSize: 10, fontWeight: '800', letterSpacing: 1.1 },
+  heroNumero: { fontSize: 48, lineHeight: 54, fontWeight: '900', letterSpacing: -1.5 },
+  heroSub: { fontSize: 16, fontWeight: '700', color: '#F8FAFC' },
+  storyFrase: { fontSize: 12.5, lineHeight: 17, color: '#CBD5E1', marginTop: 2 },
+  listaTop: { gap: 8 },
+  topBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-  },
-  arquetipoTexto: { fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  linhaHero: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  storyNumero: { fontSize: 64, lineHeight: 68, fontWeight: '800', letterSpacing: -2 },
-  storyRotuloHero: { fontSize: 18, lineHeight: 22, fontWeight: '700', color: '#F4F6FA' },
-  storyFrase: { fontSize: 13, lineHeight: 18, color: '#CBD5E1' },
-  storyPilares: { gap: 8 },
-  pilarBox: {
+    gap: 12,
     borderRadius: 14,
     borderWidth: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
   },
-  pilarTopo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  pilarTitulo: { fontSize: 10, fontWeight: '700', letterSpacing: 0.8 },
-  pilarXp: { fontSize: 14, fontWeight: '800', color: '#F4F6FA' },
-  pilarTrilho: { height: 5, borderRadius: 3, backgroundColor: '#0B0D11', overflow: 'hidden' },
-  pilarFill: { height: '100%', borderRadius: 3 },
+  topNumero: { fontSize: 22, fontWeight: '900', letterSpacing: -0.5, width: 32 },
+  topTextoWrap: { flex: 1, gap: 1 },
+  topRotulo: { fontSize: 9, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.8 },
+  topValor: { fontSize: 15, fontWeight: '800', color: '#F8FAFC' },
   storyResumo: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -679,9 +663,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   statBox: { gap: 2 },
-  statLabel: { fontSize: 9, fontWeight: '700', color: '#8B93A7', letterSpacing: 0.6 },
+  statLabel: { fontSize: 9, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.6 },
   statVal: { fontSize: 19, fontWeight: '800' },
-  storyRodape: { fontSize: 10, color: '#8B93A7', textAlign: 'center' },
+  storyRodape: { fontSize: 10, color: '#94A3B8', textAlign: 'center' },
   acoes: { gap: Spacing.two },
   centro: { textAlign: 'center' },
 });

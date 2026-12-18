@@ -7,6 +7,8 @@ export type EventoXpLocal = {
   pontos: number;
   motivo: string;
   selo?: string;
+  duracaoMin?: number;
+  categoria?: Bloco['tipo'];
   criadoEm: string;
 };
 
@@ -101,6 +103,8 @@ export function gerarEventosParaBloco(bloco: Bloco, data: string): Omit<EventoXp
       pontos: pontosPrincipal,
       motivo: bloco.titulo,
       selo,
+      duracaoMin: bloco.duracao_min,
+      categoria: bloco.tipo,
     },
     {
       data,
