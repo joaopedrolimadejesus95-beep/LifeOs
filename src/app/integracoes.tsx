@@ -17,6 +17,7 @@ import {
   desconectarSpotify,
   lerTokenSpotify,
   listarMinhasPlaylistsSpotify,
+  obterRedirectUriSpotify,
   spotifyOAuthConfigurado,
   type SpotifyPlaylistResumo,
 } from '@/lib/spotifyAuth';
@@ -393,7 +394,17 @@ export default function IntegracoesScreen() {
               </Pressable>
             ) : null}
           </View>
-        ) : null}
+        ) : (
+          <View style={[styles.previaEmail, { backgroundColor: tema.background }]}>
+            <ThemedText type="smallBold">Conectar sua conta Spotify (opcional)</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Para o LifeOs ler seu gosto musical e criar playlists reais na sua conta:{'\n'}
+              1. Crie um app em developer.spotify.com/dashboard{'\n'}
+              2. Adicione esta Redirect URI: {obterRedirectUriSpotify()} (e lifeos://spotify no celular){'\n'}
+              3. Cole o Client ID em EXPO_PUBLIC_SPOTIFY_CLIENT_ID no arquivo .env e reinicie o Expo.
+            </ThemedText>
+          </View>
+        )}
         {minhasPlaylists.length > 0 ? (
           <View style={{ gap: Spacing.one }}>
             <ThemedText type="smallBold">Suas playlists (toque para definir):</ThemedText>

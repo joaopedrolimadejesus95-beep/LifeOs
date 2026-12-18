@@ -63,6 +63,10 @@ export async function desconectarSpotify() {
   await salvarToken(null);
 }
 
+export function obterRedirectUriSpotify(): string {
+  return makeRedirectUri({ scheme: 'lifeos', path: 'spotify' });
+}
+
 /** Inicia OAuth PKCE com o Spotify (não precisa de Client Secret no app) */
 export async function conectarSpotifyPKCE(): Promise<SpotifyToken> {
   if (!spotifyOAuthConfigurado) {
@@ -78,7 +82,7 @@ export async function conectarSpotifyPKCE(): Promise<SpotifyToken> {
   );
   const codeChallenge = digest.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-  const redirectUri = makeRedirectUri({ scheme: 'lifeos', path: 'spotify' });
+  const redirectUri = obterRedirectUriSpotify();
   const scopes = [
     'playlist-read-private',
     'playlist-modify-private',
