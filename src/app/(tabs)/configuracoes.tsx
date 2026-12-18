@@ -3,6 +3,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
+import { AvatarPerfil } from '@/components/avatar-perfil';
 import { Botao, Cartao } from '@/components/cartao';
 import { ModalLgpd } from '@/components/modal-lgpd';
 import { Tela } from '@/components/tela';
@@ -164,13 +165,19 @@ export default function ConfiguracoesScreen() {
         </Cartao>
       ) : null}
 
-      {/* Conta e Nuvem */}
-      <Cartao corBordaLateral={tema.accent}>
-        <View style={styles.linhaTopo}>
+      {/* Perfil, Conta e Nuvem */}
+      <Cartao corBordaLateral={usuarioAtual?.avatarCor || tema.accent}>
+        <Pressable onPress={() => router.push('/perfil')} style={styles.linhaTopo}>
+          <AvatarPerfil
+            nome={usuarioAtual?.nome}
+            emoji={usuarioAtual?.avatarEmoji}
+            cor={usuarioAtual?.avatarCor}
+            tamanho={46}
+          />
           <View style={styles.flex1}>
             <ThemedText type="smallBold">{usuarioAtual?.nome ?? 'Usuário LifeOs'}</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              {usuarioAtual?.email ?? 'Modo local'}
+              {usuarioAtual?.objetivo || usuarioAtual?.email || 'Toque para editar seu perfil'}
             </ThemedText>
           </View>
           <View style={[styles.selo, { backgroundColor: tema.accentSoft }]}>
@@ -178,7 +185,13 @@ export default function ConfiguracoesScreen() {
               {rotuloProvedor}
             </ThemedText>
           </View>
-        </View>
+        </Pressable>
+
+        <Botao
+          icone="person-outline"
+          rotulo="Editar perfil e objetivo"
+          onPress={() => router.push('/perfil')}
+        />
 
         <View style={styles.linhaInfo}>
           <Ionicons

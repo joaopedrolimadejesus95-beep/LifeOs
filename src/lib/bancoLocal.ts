@@ -8,9 +8,21 @@ export type UsuarioLocal = {
   email: string;
   provedor: 'email' | 'google' | 'demo';
   emailVerificado?: boolean;
+  objetivo?: string;
+  bio?: string;
+  avatarEmoji?: string;
+  avatarCor?: string;
   salt?: string;
   senhaHash?: string;
   criadoEm: string;
+};
+
+export type PatchPerfil = {
+  nome?: string;
+  objetivo?: string;
+  bio?: string;
+  avatarEmoji?: string;
+  avatarCor?: string;
 };
 
 type CodigoPendente = {
@@ -29,6 +41,7 @@ const CHAVE_USUARIOS = 'lifeos_db_usuarios_v1';
 const CHAVE_SESSAO_ATUAL = 'lifeos_db_sessao_v1';
 const CHAVE_CODIGOS = 'lifeos_db_codigos_v2';
 const CHAVE_BLOQUEIOS = 'lifeos_db_bloqueios_v1';
+const CHAVE_PERFIL_CONVIDADO = 'lifeos_db_perfil_convidado_v1';
 const MAX_TENTATIVAS_CODIGO = 5;
 const MAX_TENTATIVAS_SENHA = 5;
 const BLOQUEIO_MS = 60 * 1000;
@@ -115,11 +128,24 @@ export async function obterSessaoLocal(): Promise<UsuarioLocal | null> {
   const id = await lerBruto(CHAVE_SESSAO_ATUAL);
   if (!id) return null;
   if (id === 'convidado') {
+    const bruto = await lerBruto(CHAVE_PERFIL_CONVIDADO);
+    let extra: PatchPerfil = {};
+    if (bruto) {
+      try {
+        extra = JSON.parse(bruto) as PatchPerfil;
+      } catch {
+        extra = {};
+      }
+    }
     return {
       id: 'convidado',
-      nome: 'Visitante',
+      nome: extra.nome || 'Visitante',
       email: 'modo-offline@lifeos.app',
       provedor: 'demo',
+      objetivo: extra.objetivo,
+      bio: extra.bio,
+      avatarEmoji: extra.avatarEmoji,
+      avatarCor: extra.avatarCor,
       criadoEm: new Date().toISOString(),
     };
   }
@@ -129,6 +155,50 @@ export async function obterSessaoLocal(): Promise<UsuarioLocal | null> {
 
 export async function definirSessaoLocal(usuarioId: string | null) {
   await gravarBruto(CHAVE_SESSAO_ATUAL, usuarioId);
+}
+
+export async function atualizarPerfilUsuarioLocal(
+  usuarioId: string,
+  patch: PatchPerfil
+): Promise<UsuarioLocal | null> {
+  const limpo: PatchPerfil = {
+    ...(patch.nome !== undefined ? { nome: patch.nome.trim() } : {}),
+    ...(patch.objetivo !== undefined ? { objetivo: patch.objetivo.trim() } : {}),
+    ...(patch.bio !== undefined ? { bio: patch.bio.trim() } : {}),
+    ...(patch.avatarEmoji !== undefined ? { avatarEmoji: patch.avatarEmoji } : {}),
+    ...(patch.avatarCor !== undefined ? { avatarCor: patch.avatarCor } : {}),
+  };
+
+  if (limpo.nome !== undefined && limpo.nome.length < 2) {
+    throw new Error('Informe um nome com pelo menos 2 letras.');
+  }
+
+  if (usuarioId === 'convidado') {
+    const atual = await obterSessaoLocal();
+    const proximo: UsuarioLocal = {
+      id: 'convidado',
+      nome: limpo.nome ?? atual?.nome ?? 'Visitante',
+      email: 'modo-offline@lifeos.app',
+      provedor: 'demo',
+      objetivo: limpo.objetivo ?? atual?.objetivo,
+      bio: limpo.bio ?? atual?.bio,
+      avatarEmoji: limpo.avatarEmoji ?? atual?.avatarEmoji,
+      avatarCor: limpo.avatarCor ?? atual?.avatarCor,
+      criadoEm: atual?.criadoEm ?? new Date().toISOString(),
+    };
+    await gravarBruto(CHAVE_PERFIL_CONVIDADO, JSON.stringify(proximo));
+    return proximo;
+  }
+
+  const usuarios = await listarUsuariosLocais();
+  let atualizado: UsuarioLocal | null = null;
+  const proximos = usuarios.map((u) => {
+    if (u.id !== usuarioId) return u;
+    atualizado = { ...u, ...limpo };
+    return atualizado;
+  });
+  if (atualizado) await salvarUsuariosLocais(proximos);
+  return atualizado;
 }
 
 export async function cadastrarUsuarioLocal(params: {

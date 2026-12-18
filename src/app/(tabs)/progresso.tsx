@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { AvatarPerfil } from '@/components/avatar-perfil';
 import { Botao, Cartao, type NomeIcone } from '@/components/cartao';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
@@ -11,6 +12,7 @@ import { calcularNivel, calcularSequencia, listarSelos, somarBarras } from '@/li
 import { dataLocalISO } from '@/lib/motor';
 import { useAuth } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
+import { Pressable } from 'react-native';
 
 function Barra({
   icone,
@@ -65,8 +67,18 @@ export default function ProgressoScreen() {
       titulo="Progresso"
       subtitulo={
         usuarioAtual
-          ? `${usuarioAtual.nome} · ${usuarioAtual.email}`
+          ? `${usuarioAtual.nome} · ${usuarioAtual.objetivo || usuarioAtual.email}`
           : 'Constância sem culpa'
+      }
+      acaoDireita={
+        <Pressable onPress={() => router.push('/perfil')} hitSlop={6}>
+          <AvatarPerfil
+            nome={usuarioAtual?.nome}
+            emoji={usuarioAtual?.avatarEmoji}
+            cor={usuarioAtual?.avatarCor}
+            tamanho={36}
+          />
+        </Pressable>
       }>
       <Cartao corBordaLateral={tema.consistencia}>
         <View style={styles.linhaSeq}>

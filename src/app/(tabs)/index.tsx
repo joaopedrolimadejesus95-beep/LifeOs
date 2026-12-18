@@ -3,12 +3,14 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AvatarPerfil } from '@/components/avatar-perfil';
 import { Botao, Cartao, EstadoVazio, type NomeIcone } from '@/components/cartao';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { dataLocalISO, formatarJanelaTrabalho } from '@/lib/motor';
+import { useAuth } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
 import {
   ROTULO_MODO,
@@ -40,6 +42,7 @@ function saudacao() {
 export default function HojeScreen() {
   const tema = useTheme();
   const [ritualAberto, setRitualAberto] = useState(false);
+  const usuarioAtual = useAuth((s) => s.usuarioAtual);
 
   const {
     janelas,
@@ -102,15 +105,31 @@ export default function HojeScreen() {
 
   const primeiroPendenteId = blocos.find((b) => b.status === 'pendente')?.id;
 
+  const primeiroNome = usuarioAtual?.nome ? usuarioAtual.nome.split(' ')[0] : null;
+  const tituloHoje =
+    primeiroNome && usuarioAtual?.provedor !== 'demo'
+      ? `${saudacao()}, ${primeiroNome}`
+      : saudacao();
+
   return (
     <Tela
-      titulo={saudacao()}
+      titulo={tituloHoje}
       subtitulo={dataHoje}
       acaoDireita={
-        <View style={[styles.seloModo, { backgroundColor: tema.accentSoft }]}>
-          <ThemedText style={[styles.seloModoTexto, { color: tema.accent }]}>
-            {ROTULO_MODO[modo]}
-          </ThemedText>
+        <View style={styles.linhaTopo}>
+          <View style={[styles.seloModo, { backgroundColor: tema.accentSoft }]}>
+            <ThemedText style={[styles.seloModoTexto, { color: tema.accent }]}>
+              {ROTULO_MODO[modo]}
+            </ThemedText>
+          </View>
+          <Pressable onPress={() => router.push('/perfil')} hitSlop={6}>
+            <AvatarPerfil
+              nome={usuarioAtual?.nome}
+              emoji={usuarioAtual?.avatarEmoji}
+              cor={usuarioAtual?.avatarCor}
+              tamanho={34}
+            />
+          </Pressable>
         </View>
       }>
       {/* Painel compacto de Trabalho + Energia */}

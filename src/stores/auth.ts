@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
+  atualizarPerfilUsuarioLocal,
   cadastrarUsuarioLocal,
   definirSessaoLocal,
   entrarComGoogleDemo,
@@ -13,6 +14,7 @@ import {
   listarUsuariosLocais,
   obterSessaoLocal,
   validarCodigoEmail,
+  type PatchPerfil,
   type UsuarioLocal,
 } from '@/lib/bancoLocal';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
@@ -38,6 +40,7 @@ type EstadoAuth = {
   }) => Promise<boolean>;
   entrarComGoogle: (demo?: { nome: string; email: string }) => Promise<boolean>;
   concluirOAuthCallback: (code: string) => Promise<boolean>;
+  atualizarPerfil: (patch: PatchPerfil) => Promise<boolean>;
   entrarModoDemo: () => Promise<void>;
   sair: () => Promise<void>;
   limparErro: () => void;
@@ -45,11 +48,16 @@ type EstadoAuth = {
 
 function usuarioDeSessao(sessao: Session): UsuarioLocal {
   const provedor = sessao.user.app_metadata?.provider === 'google' ? 'google' : 'email';
+  const meta = sessao.user.user_metadata ?? {};
   return {
     id: sessao.user.id,
-    nome: (sessao.user.user_metadata?.full_name as string | undefined) || sessao.user.email || 'Usuário',
+    nome: (meta.full_name as string | undefined) || sessao.user.email || 'Usuário',
     email: sessao.user.email || '',
     provedor,
+    objetivo: (meta.objetivo as string | undefined) || undefined,
+    bio: (meta.bio as string | undefined) || undefined,
+    avatarEmoji: (meta.avatar_emoji as string | undefined) || undefined,
+    avatarCor: (meta.avatar_cor as string | undefined) || undefined,
     criadoEm: sessao.user.created_at,
   };
 }
@@ -289,8 +297,9 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
 
   entrarModoDemo: async () => {
     await definirSessaoLocal('convidado');
+    const sessaoDemo = await obterSessaoLocal();
     set({
-      usuarioAtual: {
+      usuarioAtual: sessaoDemo ?? {
         id: 'convidado',
         nome: 'Visitante',
         email: 'modo-offline@lifeos.app',
@@ -300,6 +309,57 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
       modoDemo: true,
       erro: null,
     });
+  },
+
+  atualizarPerfil: async (patch) => {
+    set({ erro: null });
+    const atual = get().usuarioAtual;
+    if (!atual) return false;
+    const nomeLimpo = patch.nome !== undefined ? patch.nome.trim() : atual.nome;
+    if (nomeLimpo.length < 2) {
+      set({ erro: 'Informe seu nome (mínimo 2 letras).' });
+      return false;
+    }
+
+    try {
+      const sessao = get().sessao;
+      if (supabaseConfigurado && sessao) {
+        const { data, error } = await supabase.auth.updateUser({
+          data: {
+            full_name: nomeLimpo,
+            objetivo: patch.objetivo !== undefined ? patch.objetivo.trim() : (atual.objetivo ?? ''),
+            bio: patch.bio !== undefined ? patch.bio.trim() : (atual.bio ?? ''),
+            avatar_emoji: patch.avatarEmoji !== undefined ? patch.avatarEmoji : (atual.avatarEmoji ?? ''),
+            avatar_cor: patch.avatarCor !== undefined ? patch.avatarCor : (atual.avatarCor ?? ''),
+          },
+        });
+        if (error) throw error;
+        await supabase.from('perfis').update({ nome: nomeLimpo }).eq('id', sessao.user.id);
+        const atualizado = data.user
+          ? {
+              ...atual,
+              nome: nomeLimpo,
+              objetivo: patch.objetivo !== undefined ? patch.objetivo.trim() : atual.objetivo,
+              bio: patch.bio !== undefined ? patch.bio.trim() : atual.bio,
+              avatarEmoji: patch.avatarEmoji !== undefined ? patch.avatarEmoji : atual.avatarEmoji,
+              avatarCor: patch.avatarCor !== undefined ? patch.avatarCor : atual.avatarCor,
+            }
+          : atual;
+        set({ usuarioAtual: atualizado });
+        return true;
+      }
+
+      const salvo = await atualizarPerfilUsuarioLocal(atual.id, { ...patch, nome: nomeLimpo });
+      const contasSalvas = await listarUsuariosLocais();
+      set({
+        usuarioAtual: salvo ?? { ...atual, ...patch, nome: nomeLimpo },
+        contasSalvas,
+      });
+      return true;
+    } catch (e) {
+      set({ erro: e instanceof Error ? e.message : 'Não foi possível salvar seu perfil.' });
+      return false;
+    }
   },
 
   sair: async () => {

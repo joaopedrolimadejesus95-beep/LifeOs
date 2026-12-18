@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  atualizarPerfilUsuarioLocal,
   cadastrarUsuarioLocal,
   definirSessaoLocal,
   entrarComGoogleDemo,
@@ -131,5 +132,32 @@ describe('bancoLocal.ts', () => {
       () => entrarUsuarioLocal({ email: 'vitima@lifeos.app', senha: 'minha-senha-segura' }),
       /Aguarde 1 minuto/
     );
+  });
+
+  it('atualiza perfil de conta local e modo visitante', async () => {
+    const u = await cadastrarUsuarioLocal({
+      nome: 'Perfil Teste',
+      email: 'perfil@lifeos.app',
+      senha: 'senha123',
+    });
+
+    const editado = await atualizarPerfilUsuarioLocal(u.id, {
+      nome: 'Perfil Editado',
+      objetivo: 'Passar em Cálculo II',
+      bio: 'Foco à noite',
+      avatarEmoji: '🚀',
+      avatarCor: '#16A34A',
+    });
+    assert.equal(editado?.nome, 'Perfil Editado');
+    assert.equal(editado?.objetivo, 'Passar em Cálculo II');
+    assert.equal(editado?.avatarEmoji, '🚀');
+
+    await definirSessaoLocal('convidado');
+    const demoEditado = await atualizarPerfilUsuarioLocal('convidado', {
+      nome: 'Convidado VIP',
+      objetivo: 'Treinar 4x',
+    });
+    assert.equal(demoEditado?.nome, 'Convidado VIP');
+    assert.equal((await obterSessaoLocal())?.objetivo, 'Treinar 4x');
   });
 });
