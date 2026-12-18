@@ -16,7 +16,7 @@ import {
   normalizarUrlIcal,
   parsearIcal,
 } from '@/lib/ical';
-import { formatarJanelaTrabalho } from '@/lib/motor';
+import { dataLocalISO, formatarJanelaTrabalho } from '@/lib/motor';
 import { abrirPlaylistSpotify, extrairRecursoSpotify } from '@/lib/spotify';
 import {
   conectarSpotifyPKCE,
@@ -87,6 +87,9 @@ type FeedbackStatus = {
 export default function IntegracoesScreen() {
   const tema = useTheme();
   const {
+    usuarioIdAtivo,
+    hidratado,
+    nuvemVerificada,
     integracoes,
     entregas,
     diaAtual,
@@ -125,6 +128,24 @@ export default function IntegracoesScreen() {
   const [semanalAtivo, setSemanalAtivo] = useState(integracoes.emailResumo.semanalDomingo);
   const [statusEmail, setStatusEmail] = useState<FeedbackStatus>(null);
   const [enviandoEmail, setEnviandoEmail] = useState(false);
+
+  // Sincroniza quando a store hidratar ou carregar da nuvem
+  useEffect(() => {
+    setMoodleUrl(integracoes.moodleIcalUrl);
+    setClassroomUrl(integracoes.classroomIcalUrl ?? '');
+    setPlayEstudo(integracoes.spotify.playlistEstudo);
+    setPlayTreino(integracoes.spotify.playlistTreino);
+    setPlayTreinoLeve(integracoes.spotify.playlistTreinoLeve ?? '');
+    setEmailDestino(integracoes.emailResumo.destino);
+    setEmailHorario(integracoes.emailResumo.horario);
+    setEmailAtivo(integracoes.emailResumo.ativo);
+    setSemanalAtivo(integracoes.emailResumo.semanalDomingo);
+  }, [usuarioIdAtivo, hidratado, nuvemVerificada, integracoes]);
+
+  const fecharTela = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
 
   const estiloInput = [
     styles.input,
@@ -366,11 +387,25 @@ export default function IntegracoesScreen() {
   };
 
   const salvarEmail = () => {
+    const destino = emailDestino.trim();
+    const horario = emailHorario.trim() || '07:30';
+    if ((emailAtivo || semanalAtivo) && (!destino || !destino.includes('@') || !destino.includes('.'))) {
+      setStatusEmail({
+        tipo: 'erro',
+        texto: 'Informe um endereço de e-mail válido para ativar os resumos.',
+      });
+      return;
+    }
+    const hm = horario.match(/^(\d{2}):(\d{2})$/);
+    if (!hm || Number(hm[1]) > 23 || Number(hm[2]) > 59) {
+      setStatusEmail({ tipo: 'erro', texto: 'Informe o horário no formato HH:MM (ex.: 07:30).' });
+      return;
+    }
     atualizarIntegracoes({
       emailResumo: {
         ativo: emailAtivo,
-        horario: emailHorario.trim() || '07:30',
-        destino: emailDestino.trim(),
+        horario,
+        destino,
         semanalDomingo: semanalAtivo,
       },
     });
@@ -414,7 +449,7 @@ export default function IntegracoesScreen() {
             inicio: b.inicio,
             duracao_min: b.duracao_min,
           })),
-          sequenciaDias: calcularSequencia(eventosXp ?? [], diaAtual?.data ?? ''),
+          sequenciaDias: calcularSequencia(eventosXp ?? [], diaAtual?.data ?? dataLocalISO()),
         },
       });
       if (error) throw error;
@@ -441,7 +476,7 @@ export default function IntegracoesScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Fechar integrações"
-          onPress={() => router.back()}
+          onPress={fecharTela}
           style={styles.btnFechar}>
           <Ionicons name="close" size={24} color={tema.textSecondary} />
         </Pressable>
@@ -664,26 +699,38 @@ export default function IntegracoesScreen() {
               <Botao
                 rotulo="Testar estudo"
                 variante="secundario"
-                onPress={() =>
-                  void abrirPlaylistSpotify('estudo', {
+                onPress={async () => {
+                  const res = await abrirPlaylistSpotify('estudo', {
                     playlistEstudo: playEstudo,
                     playlistTreino: playTreino,
                     playlistTreinoLeve: playTreinoLeve,
-                  })
-                }
+                  });
+                  if (!res.aberto) {
+                    setStatusSpotify({
+                      tipo: 'erro',
+                      texto: 'Não foi possível abrir esta playlist. Verifique o link informado.',
+                    });
+                  }
+                }}
               />
             </View>
           </View>
           <Botao
             rotulo="Testar treino"
             variante="secundario"
-            onPress={() =>
-              void abrirPlaylistSpotify('treino', {
+            onPress={async () => {
+              const res = await abrirPlaylistSpotify('treino', {
                 playlistEstudo: playEstudo,
                 playlistTreino: playTreino,
                 playlistTreinoLeve: playTreinoLeve,
-              })
-            }
+              });
+              if (!res.aberto) {
+                setStatusSpotify({
+                  tipo: 'erro',
+                  texto: 'Não foi possível abrir esta playlist. Verifique o link informado.',
+                });
+              }
+            }}
           />
 
           {spotifyOAuthConfigurado ? (
@@ -761,19 +808,58 @@ export default function IntegracoesScreen() {
                   <View style={styles.linhaChips}>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => setPlayEstudo(pl.webUrl)}
+                      onPress={() => {
+                        setPlayEstudo(pl.webUrl);
+                        atualizarIntegracoes({
+                          spotify: {
+                            playlistEstudo: pl.webUrl,
+                            playlistTreino: playTreino.trim(),
+                            playlistTreinoLeve: playTreinoLeve.trim(),
+                          },
+                        });
+                        setStatusSpotify({
+                          tipo: 'sucesso',
+                          texto: `"${pl.name}" vinculada para Estudos.`,
+                        });
+                      }}
                       style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
                       <ThemedText type="caption">Estudo</ThemedText>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => setPlayTreino(pl.webUrl)}
+                      onPress={() => {
+                        setPlayTreino(pl.webUrl);
+                        atualizarIntegracoes({
+                          spotify: {
+                            playlistEstudo: playEstudo.trim(),
+                            playlistTreino: pl.webUrl,
+                            playlistTreinoLeve: playTreinoLeve.trim(),
+                          },
+                        });
+                        setStatusSpotify({
+                          tipo: 'sucesso',
+                          texto: `"${pl.name}" vinculada para Treinos.`,
+                        });
+                      }}
                       style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
                       <ThemedText type="caption">Treino</ThemedText>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
-                      onPress={() => setPlayTreinoLeve(pl.webUrl)}
+                      onPress={() => {
+                        setPlayTreinoLeve(pl.webUrl);
+                        atualizarIntegracoes({
+                          spotify: {
+                            playlistEstudo: playEstudo.trim(),
+                            playlistTreino: playTreino.trim(),
+                            playlistTreinoLeve: pl.webUrl,
+                          },
+                        });
+                        setStatusSpotify({
+                          tipo: 'sucesso',
+                          texto: `"${pl.name}" vinculada para Treino Leve.`,
+                        });
+                      }}
                       style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
                       <ThemedText type="caption">Leve</ThemedText>
                     </Pressable>

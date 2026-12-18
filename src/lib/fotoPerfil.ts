@@ -64,7 +64,12 @@ function escolherFotoWeb(): Promise<string | null> {
       if (finalizado) return;
       finalizado = true;
       window.removeEventListener('focus', aoVoltarFoco);
+      input.removeEventListener('cancel', aoCancelar);
       fn();
+    };
+
+    const aoCancelar = () => {
+      concluir(() => resolve(null));
     };
 
     const aoVoltarFoco = () => {
@@ -75,6 +80,7 @@ function escolherFotoWeb(): Promise<string | null> {
       }, 450);
     };
 
+    input.addEventListener('cancel', aoCancelar);
     window.addEventListener('focus', aoVoltarFoco);
     input.onchange = async () => {
       const arquivo = input.files?.[0];
@@ -119,9 +125,15 @@ export async function escolherFotoPerfil(): Promise<string | null> {
 
   const ativo = resultado.assets[0];
   if (ativo.base64) {
-    const dataUri = `data:image/jpeg;base64,${ativo.base64}`;
+    const mimeBruto = (ativo.mimeType ?? 'image/jpeg').toLowerCase();
+    const mime =
+      mimeBruto === 'image/png' || mimeBruto === 'image/webp' || mimeBruto === 'image/jpeg'
+        ? mimeBruto
+        : 'image/jpeg';
+    const dataUri = `data:${mime};base64,${ativo.base64}`;
     const validada = validarFotoPerfil(dataUri);
     if (validada) return validada;
+    throw new Error('A foto escolhida ficou muito grande. Tente recortar mais ou escolher outra imagem.');
   }
   const uriValidada = validarFotoPerfil(ativo.uri);
   if (!uriValidada) {

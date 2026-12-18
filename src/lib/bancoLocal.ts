@@ -263,7 +263,11 @@ export async function entrarUsuarioLocal(params: {
   const usuario = usuarios.find((u) => u.email === email);
 
   const registrarFalha = async () => {
-    const prox = (controle && controle.bloqueadoAte <= agora ? controle.tentativas : 0) + 1;
+    const bloqueioExpirado = Boolean(
+      controle && controle.bloqueadoAte > 0 && controle.bloqueadoAte <= agora
+    );
+    const baseTentativas = controle && !bloqueioExpirado ? controle.tentativas : 0;
+    const prox = baseTentativas + 1;
     bloqueios[email] = {
       tentativas: prox,
       bloqueadoAte: prox >= MAX_TENTATIVAS_SENHA ? agora + BLOQUEIO_MS : 0,
@@ -321,6 +325,17 @@ export async function entrarComGoogleDemo(params: {
   return novo;
 }
 
+async function lerCodigosPendentes(): Promise<CodigoPendente[]> {
+  const bruto = await lerBruto(CHAVE_CODIGOS);
+  if (!bruto) return [];
+  try {
+    const parsed = JSON.parse(bruto);
+    return Array.isArray(parsed) ? (parsed as CodigoPendente[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Gera código de 6 dígitos com CSPRNG para validação de cadastro por e-mail */
 export async function gerarCodigoEmail(emailBruto: string): Promise<string> {
   const email = emailBruto.trim().toLowerCase();
@@ -337,8 +352,7 @@ export async function gerarCodigoEmail(emailBruto: string): Promise<string> {
   const num = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
   const codigo = String(100000 + (num % 900000));
 
-  const bruto = await lerBruto(CHAVE_CODIGOS);
-  const lista: CodigoPendente[] = bruto ? (JSON.parse(bruto) as CodigoPendente[]) : [];
+  const lista = await lerCodigosPendentes();
   const filtrada = lista.filter((c) => c.email !== email && c.expiraEm > Date.now());
   filtrada.push({
     email,
@@ -350,10 +364,13 @@ export async function gerarCodigoEmail(emailBruto: string): Promise<string> {
   return codigo;
 }
 
-export async function validarCodigoEmail(emailBruto: string, codigoDigitado: string): Promise<void> {
+export async function validarCodigoEmail(
+  emailBruto: string,
+  codigoDigitado: string,
+  opcoes?: { manterAposValidacao?: boolean }
+): Promise<void> {
   const email = emailBruto.trim().toLowerCase();
-  const bruto = await lerBruto(CHAVE_CODIGOS);
-  const lista: CodigoPendente[] = bruto ? (JSON.parse(bruto) as CodigoPendente[]) : [];
+  const lista = await lerCodigosPendentes();
   const registro = lista.find((c) => c.email === email);
 
   if (!registro) throw new Error('Nenhum código ativo para este e-mail. Solicite um novo.');
@@ -384,6 +401,17 @@ export async function validarCodigoEmail(emailBruto: string, codigoDigitado: str
     throw new Error('Código incorreto.');
   }
 
+  if (!opcoes?.manterAposValidacao) {
+    await gravarBruto(
+      CHAVE_CODIGOS,
+      JSON.stringify(lista.filter((c) => c.email !== email))
+    );
+  }
+}
+
+export async function consumirCodigoEmail(emailBruto: string): Promise<void> {
+  const email = emailBruto.trim().toLowerCase();
+  const lista = await lerCodigosPendentes();
   await gravarBruto(
     CHAVE_CODIGOS,
     JSON.stringify(lista.filter((c) => c.email !== email))

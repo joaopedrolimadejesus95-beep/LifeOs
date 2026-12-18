@@ -9,6 +9,7 @@ export type EventoXpLocal = {
   selo?: string;
   duracaoMin?: number;
   categoria?: Bloco['tipo'];
+  blocoId?: string;
   criadoEm: string;
 };
 
@@ -63,8 +64,14 @@ export function calcularSequencia(eventos: EventoXpLocal[], hojeISO: string): nu
   const datas = new Set(eventos.map((e) => e.data));
   if (datas.size === 0) return 0;
 
-  const [ano, mes, dia] = hojeISO.split('-').map(Number);
-  const cursor = new Date(ano, (mes || 1) - 1, dia || 1);
+  let cursor: Date;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(hojeISO)) {
+    const [ano, mes, dia] = hojeISO.split('-').map(Number);
+    cursor = new Date(ano, mes - 1, dia);
+  } else {
+    const agora = new Date();
+    cursor = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+  }
 
   const iso = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

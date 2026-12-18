@@ -13,7 +13,11 @@ import {
 import { gerarEventosParaBloco, type EventoXpLocal } from '@/lib/evolucao';
 import type { EventoIcal } from '@/lib/ical';
 import { SPOTIFY_PADRAO, type ConfigSpotify, type PlaylistGerada } from '@/lib/spotify';
-import { agendarSincronizacaoNuvem, carregarRotinaNuvem } from '@/lib/syncSupabase';
+import {
+  agendarSincronizacaoNuvem,
+  cancelarSincronizacaoNuvem,
+  carregarRotinaNuvem,
+} from '@/lib/syncSupabase';
 import type {
   Bloco,
   Dia,
@@ -89,25 +93,40 @@ type EstadoRotina = DadosPersistidos & {
   registrarPlaylistGerada: (playlist: PlaylistGerada, treinoId?: string) => void;
   marcarOnboardingConcluido: () => void;
   importarEntregasIcal: (eventos: EventoIcal[]) => number;
-  limparTudo: () => void;
+  limparTudo: (sincronizarNuvem?: boolean) => void;
+  resetarSessao: () => void;
 };
 
 function idUnico(prefixo: string): string {
   return `${prefixo}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+let carregamentoSeq = 0;
+
+function chaveIdentidadeBloco(b: Bloco): string {
+  if (b.entrega_id) return `entrega:${b.entrega_id}`;
+  if (b.treino_id) return `treino:${b.treino_id}`;
+  if (b.materia_id) return `materia:${b.materia_id}`;
+  const limpo = b.titulo
+    .replace(/^(Micro-passo:|Revisão rápida:|Micro-leitura:|Preparar:)\s*/i, '')
+    .replace(/\s*\((?:express|alongamento \/ micro)\)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+  return `titulo:${b.tipo}:${limpo}`;
+}
+
 async function persistir(usuarioId: string, dados: DadosPersistidos) {
-  const json = JSON.stringify(dados);
-  const chave = chaveUsuario(usuarioId);
-  if (Platform.OS === 'web') {
-    try {
-      localStorage.setItem(chave, json);
-    } catch {
-      // ignora em ambiente sem localStorage
+  try {
+    const json = JSON.stringify(dados);
+    const chave = chaveUsuario(usuarioId);
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(chave, json);
+      return;
     }
-    return;
+    await AsyncStorage.setItem(chave, json);
+  } catch {
+    // ignora falha de persistência local
   }
-  await AsyncStorage.setItem(chave, json);
 }
 
 async function lerPersistido(usuarioId: string): Promise<DadosPersistidos | null> {
@@ -173,10 +192,21 @@ function construirDiaHoje(
   const fimReal =
     fimRealOverride !== undefined ? fimRealOverride : (existente?.expediente_fim_real ?? null);
 
+  if (existente?.descanso_planejado) {
+    return {
+      ...existente,
+      energia,
+      expediente_fim_real: fimReal,
+    };
+  }
+
   const { janelaLivreMin } = calcularJanelaLivre({ janela, fimReal });
   const modo = definirModoDia(energia, janelaLivreMin, janela?.dia_pesado ?? false);
 
-  const jaConcluidos = existente?.blocos.filter((b) => b.status === 'concluido') ?? [];
+  const preservados =
+    existente?.blocos.filter(
+      (b) => b.status === 'concluido' || b.status === 'movido' || Boolean(b.nota?.trim())
+    ) ?? [];
   const gerados = gerarBlocosDoDia({
     data: hoje,
     diaSemana,
@@ -188,17 +218,17 @@ function construirDiaHoje(
     entregas: estado.entregas,
   });
 
-  // Mantém blocos já concluídos hoje e completa com novos pendentes até o limite de 3
-  const titulosConcluidos = new Set(jaConcluidos.map((b) => b.titulo));
-  const pendentes = gerados.filter((b) => !titulosConcluidos.has(b.titulo));
-  const blocos = [...jaConcluidos, ...pendentes].slice(0, 3);
+  // Mantém blocos já concluídos/adiados/com nota hoje e completa com novos pendentes até o limite de 3
+  const chavesPreservadas = new Set(preservados.map(chaveIdentidadeBloco));
+  const pendentes = gerados.filter((b) => !chavesPreservadas.has(chaveIdentidadeBloco(b)));
+  const blocos = [...preservados, ...pendentes].slice(0, 3);
 
   return {
     id: existente?.id ?? idUnico('dia'),
     data: hoje,
     modo,
     energia,
-    descanso_planejado: existente?.descanso_planejado ?? false,
+    descanso_planejado: false,
     expediente_fim_real: fimReal,
     blocos,
   };
@@ -220,23 +250,30 @@ const ESTADO_VAZIO: DadosPersistidos = {
 };
 
 export const useRotina = create<EstadoRotina>((set, get) => {
-  const atualizar = (mutador: (atual: EstadoRotina) => Partial<DadosPersistidos>) => {
+  const atualizar = (
+    mutador: (atual: EstadoRotina) => Partial<DadosPersistidos>,
+    opcoes?: { sincronizar?: boolean }
+  ) => {
     set((atual) => {
       const patch = mutador(atual);
+      if (Object.keys(patch).length === 0) return {};
       const proximo = { ...extrairDados(atual), ...patch };
       void persistir(atual.usuarioIdAtivo, proximo);
-      if (
-        patch.janelas !== undefined ||
-        patch.treinos !== undefined ||
-        patch.materias !== undefined ||
-        patch.entregas !== undefined ||
-        patch.integracoes !== undefined ||
-        patch.preferencias !== undefined ||
-        patch.diaAtual !== undefined ||
-        patch.eventosXp !== undefined ||
-        patch.playlistsGeradas !== undefined
-      ) {
+      const deveSincronizar =
+        (opcoes?.sincronizar ?? true) &&
+        atual.usuarioIdAtivo !== 'convidado' &&
+        (patch.janelas !== undefined ||
+          patch.treinos !== undefined ||
+          patch.materias !== undefined ||
+          patch.entregas !== undefined ||
+          patch.integracoes !== undefined ||
+          patch.preferencias !== undefined ||
+          patch.diaAtual !== undefined ||
+          patch.eventosXp !== undefined ||
+          patch.playlistsGeradas !== undefined);
+      if (deveSincronizar) {
         agendarSincronizacaoNuvem({
+          usuarioId: atual.usuarioIdAtivo,
           janelas: proximo.janelas,
           treinos: proximo.treinos,
           materias: proximo.materias,
@@ -262,8 +299,11 @@ export const useRotina = create<EstadoRotina>((set, get) => {
     nuvemVerificada: false,
 
     carregar: async (usuarioId = 'convidado') => {
-      set({ nuvemVerificada: false });
+      const seq = ++carregamentoSeq;
+      set({ usuarioIdAtivo: usuarioId, hidratado: false, nuvemVerificada: false });
       const salvo = await lerPersistido(usuarioId);
+      if (seq !== carregamentoSeq || get().usuarioIdAtivo !== usuarioId) return;
+
       const base: DadosPersistidos = {
         ...ESTADO_VAZIO,
         ...salvo,
@@ -290,10 +330,18 @@ export const useRotina = create<EstadoRotina>((set, get) => {
         hidratado: true,
       });
 
+      if (usuarioId === 'convidado') {
+        set({ nuvemVerificada: true });
+        return;
+      }
+
       // Tenta mesclar dados da nuvem em segundo plano se logado no Supabase
       const nuvem = await carregarRotinaNuvem();
+      if (seq !== carregamentoSeq || get().usuarioIdAtivo !== usuarioId) return;
+
       if (nuvem) {
         set((atual) => {
+          if (atual.usuarioIdAtivo !== usuarioId) return {};
           const eventosMescladosMap = new Map<string, EventoXpLocal>();
           for (const ev of atual.eventosXp ?? []) eventosMescladosMap.set(ev.id, ev);
           for (const ev of nuvem.eventosXp ?? []) eventosMescladosMap.set(ev.id, ev);
@@ -308,13 +356,20 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           const concluirNuvem = (nuvem.diaAtual?.blocos ?? []).filter(
             (b) => b.status === 'concluido'
           ).length;
+          const temAjusteLocalHoje =
+            atual.diaAtual?.data === hoje &&
+            (Boolean(atual.diaAtual.descanso_planejado) ||
+              atual.diaAtual.modo === 'sobrevivencia' ||
+              atual.diaAtual.blocos.some(
+                (b) => b.status !== 'pendente' || b.versao !== 'completa' || Boolean(b.nota)
+              ));
 
           const mesclado: DadosPersistidos = {
             ...extrairDados(atual),
-            janelas: nuvem.janelas.length > 0 ? nuvem.janelas : atual.janelas,
-            treinos: nuvem.treinos.length > 0 ? nuvem.treinos : atual.treinos,
-            materias: nuvem.materias.length > 0 ? nuvem.materias : atual.materias,
-            entregas: nuvem.entregas.length > 0 ? nuvem.entregas : atual.entregas,
+            janelas: nuvem.janelas,
+            treinos: nuvem.treinos,
+            materias: nuvem.materias,
+            entregas: nuvem.entregas,
             preferencias: Array.from(
               new Set([...(nuvem.preferencias ?? []), ...(atual.preferencias ?? [])])
             ),
@@ -335,9 +390,14 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           };
 
           const diaFinal =
-            nuvem.diaAtual && nuvem.diaAtual.data === hoje && concluirNuvem >= concluirLocal
+            nuvem.diaAtual &&
+            nuvem.diaAtual.data === hoje &&
+            (concluirNuvem > concluirLocal ||
+              (concluirNuvem === concluirLocal && !temAjusteLocalHoje))
               ? nuvem.diaAtual
-              : construirDiaHoje(mesclado);
+              : atual.diaAtual?.data === hoje && temAjusteLocalHoje
+                ? atual.diaAtual
+                : construirDiaHoje(mesclado);
 
           const temBaseNuvem =
             mesclado.janelas.length > 0 ||
@@ -349,7 +409,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
             diaAtual: diaFinal,
             nuvemVerificada: true,
           };
-          void persistir(atual.usuarioIdAtivo, extrairDados({ ...atual, ...estadoFinal }));
+          void persistir(usuarioId, extrairDados({ ...atual, ...estadoFinal }));
           return estadoFinal;
         });
       } else {
@@ -446,6 +506,8 @@ export const useRotina = create<EstadoRotina>((set, get) => {
                   barra: 'foco',
                   pontos: 15,
                   motivo: `Entrega: ${alvo.titulo}`,
+                  duracaoMin: 0,
+                  categoria: 'entrega',
                   criadoEm: new Date().toISOString(),
                 },
               ]
@@ -540,23 +602,28 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
     concluirBloco: (id) =>
       atualizar((s) => {
-        if (!s.diaAtual) return {};
+        const hoje = dataLocalISO();
+        if (!s.diaAtual || s.diaAtual.data !== hoje) {
+          return { diaAtual: construirDiaHoje(extrairDados(s)) };
+        }
         const alvo = s.diaAtual.blocos.find((b) => b.id === id);
         if (!alvo || alvo.status === 'concluido') return {};
         const blocos = s.diaAtual.blocos.map((b) =>
           b.id === id ? { ...b, status: 'concluido' as const } : b
         );
-        const novosEventos: EventoXpLocal[] = gerarEventosParaBloco(alvo, s.diaAtual.data).map(
-          (ev) => ({
-            ...ev,
-            id: idUnico('xp'),
-            criadoEm: new Date().toISOString(),
-          })
+        const jaPontuouHoje = (s.eventosXp ?? []).some(
+          (ev) => ev.blocoId === id && ev.data === hoje
         );
+        const novosEventos: EventoXpLocal[] = jaPontuouHoje
+          ? []
+          : gerarEventosParaBloco(alvo, hoje).map((ev) => ({
+              ...ev,
+              id: idUnico('xp'),
+              blocoId: alvo.id,
+              criadoEm: new Date().toISOString(),
+            }));
         const materias = alvo.materia_id
-          ? s.materias.map((m) =>
-              m.id === alvo.materia_id ? { ...m, ultimo_estudo: s.diaAtual!.data } : m
-            )
+          ? s.materias.map((m) => (m.id === alvo.materia_id ? { ...m, ultimo_estudo: hoje } : m))
           : s.materias;
         const entregas =
           alvo.entrega_id && !alvo.titulo.startsWith('Preparar:')
@@ -575,16 +642,31 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
     desfazerBloco: (id) =>
       atualizar((s) => {
-        if (!s.diaAtual) return {};
+        const hoje = dataLocalISO();
+        if (!s.diaAtual || s.diaAtual.data !== hoje) return {};
+        const alvo = s.diaAtual.blocos.find((b) => b.id === id);
+        if (!alvo || alvo.status !== 'concluido') return {};
         const blocos = s.diaAtual.blocos.map((b) =>
           b.id === id ? { ...b, status: 'pendente' as const } : b
         );
-        return { diaAtual: { ...s.diaAtual, blocos } };
+        const eventosXp = (s.eventosXp ?? []).filter(
+          (ev) => !(ev.blocoId === id && ev.data === hoje)
+        );
+        const entregas =
+          alvo.entrega_id && !alvo.titulo.startsWith('Preparar:')
+            ? s.entregas.map((e) =>
+                e.id === alvo.entrega_id ? { ...e, concluida: false } : e
+              )
+            : s.entregas;
+        return { diaAtual: { ...s.diaAtual, blocos }, eventosXp, entregas };
       }),
 
     reduzirBloco: (id) =>
       atualizar((s) => {
-        if (!s.diaAtual) return {};
+        const hoje = dataLocalISO();
+        if (!s.diaAtual || s.diaAtual.data !== hoje) {
+          return { diaAtual: construirDiaHoje(extrairDados(s)) };
+        }
         const blocos = s.diaAtual.blocos.map((b) => {
           if (b.id !== id) return b;
           const novaDuracao = Math.max(10, Math.min(25, Math.round(b.duracao_min / 2)));
@@ -600,7 +682,10 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
     microPassoBloco: (id) =>
       atualizar((s) => {
-        if (!s.diaAtual) return {};
+        const hoje = dataLocalISO();
+        if (!s.diaAtual || s.diaAtual.data !== hoje) {
+          return { diaAtual: construirDiaHoje(extrairDados(s)) };
+        }
         const blocos = s.diaAtual.blocos.map((b) => {
           if (b.id !== id) return b;
           return {
@@ -615,7 +700,10 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
     moverBloco: (id) =>
       atualizar((s) => {
-        if (!s.diaAtual) return {};
+        const hoje = dataLocalISO();
+        if (!s.diaAtual || s.diaAtual.data !== hoje) {
+          return { diaAtual: construirDiaHoje(extrairDados(s)) };
+        }
         const blocos = s.diaAtual.blocos.map((b) =>
           b.id === id ? { ...b, status: 'movido' as const } : b
         );
@@ -624,7 +712,10 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
     salvarNotaBloco: (id, nota) =>
       atualizar((s) => {
-        if (!s.diaAtual) return {};
+        const hoje = dataLocalISO();
+        if (!s.diaAtual || s.diaAtual.data !== hoje) {
+          return { diaAtual: construirDiaHoje(extrairDados(s)) };
+        }
         const blocos = s.diaAtual.blocos.map((b) => (b.id === id ? { ...b, nota } : b));
         return { diaAtual: { ...s.diaAtual, blocos } };
       }),
@@ -763,11 +854,28 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       return novas.length;
     },
 
-    limparTudo: () =>
-      atualizar(() => ({
+    limparTudo: (sincronizarNuvem = true) => {
+      if (!sincronizarNuvem) cancelarSincronizacaoNuvem();
+      atualizar(
+        () => ({
+          ...ESTADO_VAZIO,
+          diaAtual: construirDiaHoje(ESTADO_VAZIO),
+        }),
+        { sincronizar: sincronizarNuvem }
+      );
+      set({ nuvemVerificada: true });
+    },
+
+    resetarSessao: () => {
+      carregamentoSeq += 1;
+      cancelarSincronizacaoNuvem();
+      set({
         ...ESTADO_VAZIO,
-        diaAtual: construirDiaHoje(ESTADO_VAZIO),
-      })),
+        usuarioIdAtivo: 'convidado',
+        hidratado: false,
+        nuvemVerificada: false,
+      });
+    },
   };
 });
 

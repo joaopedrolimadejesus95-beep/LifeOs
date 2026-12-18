@@ -43,16 +43,28 @@ export default function FocoScreen() {
   const [playerAtivo, setPlayerAtivo] = useState(false);
   const inicioSessaoMs = useRef<number | null>(null);
   const acumuladoAntesSeg = useRef(0);
+  const notaEditadaRef = useRef(false);
+  const blocoIdAnteriorRef = useRef<string | undefined>(bloco?.id);
+
+  useEffect(() => {
+    if (bloco?.id !== blocoIdAnteriorRef.current) {
+      blocoIdAnteriorRef.current = bloco?.id;
+      notaEditadaRef.current = false;
+      acumuladoAntesSeg.current = 0;
+      inicioSessaoMs.current = null;
+      setRodando(false);
+      setDecorrido(0);
+      setNota(bloco?.nota ?? '');
+      return;
+    }
+    if (!notaEditadaRef.current && bloco?.nota !== undefined) {
+      setNota(bloco.nota ?? '');
+    }
+  }, [bloco?.id, bloco?.nota]);
 
   // Usa Date.now() para o tempo continuar correto mesmo se a tela apagar
   useEffect(() => {
-    if (!rodando) {
-      if (inicioSessaoMs.current !== null) {
-        acumuladoAntesSeg.current += Math.floor((Date.now() - inicioSessaoMs.current) / 1000);
-        inicioSessaoMs.current = null;
-      }
-      return;
-    }
+    if (!rodando) return;
 
     inicioSessaoMs.current = Date.now();
     const totalSeg = duracaoMin * 60;
@@ -60,31 +72,46 @@ export default function FocoScreen() {
       const emCurso = inicioSessaoMs.current
         ? Math.floor((Date.now() - inicioSessaoMs.current) / 1000)
         : 0;
-      setDecorrido(Math.min(totalSeg, acumuladoAntesSeg.current + emCurso));
+      const novo = Math.min(totalSeg, acumuladoAntesSeg.current + emCurso);
+      setDecorrido(novo);
+      if (novo >= totalSeg) {
+        setRodando(false);
+      }
     };
 
     atualizar();
     const id = setInterval(atualizar, 1000);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      if (inicioSessaoMs.current !== null) {
+        acumuladoAntesSeg.current += Math.floor((Date.now() - inicioSessaoMs.current) / 1000);
+        inicioSessaoMs.current = null;
+      }
+    };
   }, [rodando, duracaoMin]);
 
   const totalSeg = duracaoMin * 60;
   const progresso = Math.min(1, decorrido / totalSeg);
   const restanteSeg = Math.max(0, totalSeg - decorrido);
 
+  const fecharTela = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
+
   const finalizarBloco = () => {
     if (bloco) {
       if (nota.trim() !== (bloco.nota ?? '')) salvarNotaBloco(bloco.id, nota.trim());
       concluirBloco(bloco.id);
     }
-    router.back();
+    fecharTela();
   };
 
   const voltar = () => {
     if (bloco && nota.trim() !== (bloco.nota ?? '')) {
       salvarNotaBloco(bloco.id, nota.trim());
     }
-    router.back();
+    fecharTela();
   };
 
   const tocarSpotify = async () => {
@@ -192,7 +219,10 @@ export default function FocoScreen() {
 
             <TextInput
               value={nota}
-              onChangeText={setNota}
+              onChangeText={(texto) => {
+                notaEditadaRef.current = true;
+                setNota(texto);
+              }}
               placeholder="Nota rápida: onde parei..."
               placeholderTextColor={tema.textSecondary}
               multiline

@@ -88,9 +88,9 @@ export async function salvarConsentimentoLgpd(autorizouIa = true): Promise<Conse
 export async function atualizarAutorizacaoIaLgpd(autorizouIa: boolean): Promise<ConsentimentoLgpd> {
   const atual = await lerConsentimentoLgpd();
   const proximo: ConsentimentoLgpd = {
-    aceito: atual?.aceito ?? true,
+    aceito: atual?.aceito ?? false,
     versao: atual?.versao ?? VERSAO_TERMOS_LGPD,
-    aceitoEm: atual?.aceitoEm ?? new Date().toISOString(),
+    aceitoEm: atual?.aceitoEm ?? '',
     autorizouIa,
   };
   await gravarBruto(CHAVE_LGPD, JSON.stringify(proximo));

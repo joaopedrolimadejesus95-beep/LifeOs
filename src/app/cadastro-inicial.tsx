@@ -59,6 +59,7 @@ export default function CadastroInicialScreen() {
 
   const [passo, setPasso] = useState<1 | 2 | 3>(1);
   const [salvando, setSalvando] = useState(false);
+  const [erroPasso1, setErroPasso1] = useState<string | null>(null);
 
   // Passo 1 · Trabalho
   const [temTrabalhoFixo, setTemTrabalhoFixo] = useState(true);
@@ -113,6 +114,32 @@ export default function CadastroInicialScreen() {
       setMateriasLista((prev) => [...prev, limpa]);
     }
     setMateriaInput('');
+  };
+
+  const avancarPasso1 = () => {
+    setErroPasso1(null);
+    if (temTrabalhoFixo) {
+      const reHora = /^(\d{2}):(\d{2})$/;
+      const mIni = inicioTrab.trim().match(reHora);
+      const mFim = fimTrab.trim().match(reHora);
+      if (
+        !mIni ||
+        !mFim ||
+        Number(mIni[1]) > 23 ||
+        Number(mIni[2]) > 59 ||
+        Number(mFim[1]) > 23 ||
+        Number(mFim[2]) > 59
+      ) {
+        setErroPasso1('Informe início e fim no formato HH:MM (ex.: 08:00 e 17:00).');
+        return;
+      }
+      const desl = Number(deslocamento.trim());
+      if (!Number.isInteger(desl) || desl < 0 || desl > 300) {
+        setErroPasso1('Informe o tempo de volta em minutos inteiros (0 a 300).');
+        return;
+      }
+    }
+    setPasso(2);
   };
 
   const concluirOnboarding = async () => {
@@ -311,7 +338,8 @@ export default function CadastroInicialScreen() {
                 </>
               ) : null}
 
-              <Botao icone="arrow-forward" rotulo="Continuar" onPress={() => setPasso(2)} />
+              {erroPasso1 ? <StatusBanner tipo="erro" mensagem={erroPasso1} /> : null}
+              <Botao icone="arrow-forward" rotulo="Continuar" onPress={avancarPasso1} />
             </Cartao>
           ) : null}
 

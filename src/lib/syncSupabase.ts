@@ -24,6 +24,7 @@ export type DadosNuvem = {
 };
 
 export type ParamsSyncNuvem = {
+  usuarioId?: string;
   janelas: JanelaTrabalho[];
   treinos: Treino[];
   materias: Materia[];
@@ -85,6 +86,14 @@ export async function carregarRotinaNuvem(
         cliente.from('dias').select('*').eq('usuario_id', uid).eq('data', hoje).maybeSingle(),
       ]);
 
+    for (const r of [janRes, trnRes, matRes, entRes, prefRes, perfRes, intRes, xpRes, diaRes]) {
+      if (r?.error) throw r.error;
+    }
+
+    const treinoPorUuid = new Map<string, string>();
+    const materiaPorUuid = new Map<string, string>();
+    const entregaPorUuid = new Map<string, string>();
+
     const janelas: JanelaTrabalho[] = (janRes.data ?? []).map(
       (j: Record<string, unknown>) => ({
         id: String(j.id),
@@ -96,29 +105,40 @@ export async function carregarRotinaNuvem(
       })
     );
 
-    const treinos: Treino[] = (trnRes.data ?? []).map((t: Record<string, unknown>) => ({
-      id: String(t.cliente_id ?? t.id),
-      nome: String(t.nome),
-      descricao: (t.descricao as string | null | undefined) ?? null,
-      duracao_completa: Number(t.duracao_completa ?? 50),
-      duracao_express: Number(t.duracao_express ?? 20),
-      dias_semana: Array.isArray(t.dias_semana) ? (t.dias_semana as number[]) : [],
-      playlist_spotify: (t.playlist_spotify as string | null | undefined) ?? null,
-    }));
+    const treinos: Treino[] = (trnRes.data ?? []).map((t: Record<string, unknown>) => {
+      const cid = String(t.cliente_id ?? t.id);
+      treinoPorUuid.set(String(t.id), cid);
+      return {
+        id: cid,
+        nome: String(t.nome),
+        descricao: (t.descricao as string | null | undefined) ?? null,
+        duracao_completa: Number(t.duracao_completa ?? 50),
+        duracao_express: Number(t.duracao_express ?? 20),
+        dias_semana: Array.isArray(t.dias_semana) ? (t.dias_semana as number[]) : [],
+        playlist_spotify: (t.playlist_spotify as string | null | undefined) ?? null,
+      };
+    });
 
-    const materias: Materia[] = (matRes.data ?? []).map((m: Record<string, unknown>) => ({
-      id: String(m.cliente_id ?? m.id),
-      nome: String(m.nome),
-      prioridade: (Number(m.prioridade ?? 2) as 1 | 2 | 3) || 2,
-      ultimo_estudo: (m.ultimo_estudo as string | null | undefined) ?? null,
-    }));
+    const materias: Materia[] = (matRes.data ?? []).map((m: Record<string, unknown>) => {
+      const cid = String(m.cliente_id ?? m.id);
+      materiaPorUuid.set(String(m.id), cid);
+      return {
+        id: cid,
+        nome: String(m.nome),
+        prioridade: (Number(m.prioridade ?? 2) as 1 | 2 | 3) || 2,
+        ultimo_estudo: (m.ultimo_estudo as string | null | undefined) ?? null,
+      };
+    });
 
     const entregas: Entrega[] = (entRes.data ?? []).map((e: Record<string, unknown>) => {
       const origem = String(e.origem ?? 'manual');
       const idExterno = e.id_externo ? String(e.id_externo) : undefined;
+      const cid = origem === 'manual' && idExterno ? idExterno : String(e.id);
+      entregaPorUuid.set(String(e.id), cid);
+      const matUuid = e.materia_id ? String(e.materia_id) : null;
       return {
-        id: origem === 'manual' && idExterno ? idExterno : String(e.id),
-        materia_id: (e.materia_id as string | null | undefined) ?? null,
+        id: cid,
+        materia_id: matUuid ? (materiaPorUuid.get(matUuid) ?? matUuid) : null,
         titulo: String(e.titulo),
         prazo: (e.prazo as string | null | undefined) ?? null,
         concluida: Boolean(e.concluida),
@@ -146,19 +166,25 @@ export async function carregarRotinaNuvem(
         .select('*')
         .eq('usuario_id', uid)
         .eq('dia_id', d.id);
-      const blocos: Bloco[] = (blocosRes.data ?? []).map((b: Record<string, unknown>) => ({
-        id: String(b.cliente_id ?? b.id),
-        tipo: b.tipo as Bloco['tipo'],
-        versao: b.versao as Bloco['versao'],
-        titulo: String(b.titulo),
-        inicio: b.inicio ? String(b.inicio).slice(0, 5) : null,
-        duracao_min: Number(b.duracao_min ?? 0),
-        status: b.status as Bloco['status'],
-        nota: (b.nota as string | null | undefined) ?? null,
-        treino_id: (b.treino_id as string | undefined) ?? undefined,
-        materia_id: (b.materia_id as string | undefined) ?? undefined,
-        entrega_id: (b.entrega_id as string | undefined) ?? undefined,
-      }));
+      if (blocosRes?.error) throw blocosRes.error;
+      const blocos: Bloco[] = (blocosRes.data ?? []).map((b: Record<string, unknown>) => {
+        const tUuid = b.treino_id ? String(b.treino_id) : undefined;
+        const mUuid = b.materia_id ? String(b.materia_id) : undefined;
+        const eUuid = b.entrega_id ? String(b.entrega_id) : undefined;
+        return {
+          id: String(b.cliente_id ?? b.id),
+          tipo: b.tipo as Bloco['tipo'],
+          versao: b.versao as Bloco['versao'],
+          titulo: String(b.titulo),
+          inicio: b.inicio ? String(b.inicio).slice(0, 5) : null,
+          duracao_min: Number(b.duracao_min ?? 0),
+          status: b.status as Bloco['status'],
+          nota: (b.nota as string | null | undefined) ?? null,
+          treino_id: tUuid ? (treinoPorUuid.get(tUuid) ?? tUuid) : undefined,
+          materia_id: mUuid ? (materiaPorUuid.get(mUuid) ?? mUuid) : undefined,
+          entrega_id: eUuid ? (entregaPorUuid.get(eUuid) ?? eUuid) : undefined,
+        };
+      });
       diaAtual = {
         id: String(d.id),
         data: String(d.data),
@@ -233,13 +259,22 @@ async function removerObsoletosPorId(
   chaveComparacao: (row: Record<string, unknown>) => string,
   chavesAtuais: Set<string>
 ) {
-  const { data: existentes } = await cliente.from(tabela).select('*').eq('usuario_id', uid);
+  const { data: existentes, error: selectErr } = await cliente
+    .from(tabela)
+    .select('*')
+    .eq('usuario_id', uid);
+  if (selectErr) throw selectErr;
   const idsParaRemover = ((existentes ?? []) as Record<string, unknown>[])
     .filter((row) => !chavesAtuais.has(chaveComparacao(row)))
     .map((row) => String(row.id));
 
   if (idsParaRemover.length > 0) {
-    await cliente.from(tabela).delete().eq('usuario_id', uid).in('id', idsParaRemover);
+    const { error: deleteErr } = await cliente
+      .from(tabela)
+      .delete()
+      .eq('usuario_id', uid)
+      .in('id', idsParaRemover);
+    if (deleteErr) throw deleteErr;
   }
 }
 
@@ -257,9 +292,10 @@ export async function sincronizarRotinaNuvem(
   try {
     const uid = await obterUsuarioId(cliente, opcoes?.ignorarCheckConfig);
     if (!uid) return;
+    if (params.usuarioId && params.usuarioId !== uid) return;
 
     // 1. Perfil / e-mail
-    await cliente
+    const perfilRes = await cliente
       .from('perfis')
       .update({
         horario_email: params.emailResumo.horario,
@@ -267,10 +303,11 @@ export async function sincronizarRotinaNuvem(
         email_semanal: params.emailResumo.semanalDomingo,
       })
       .eq('id', uid);
+    if (perfilRes?.error) throw perfilRes.error;
 
     // 2. Janelas de trabalho (upsert + remoção de dias excluídos)
     if (params.janelas.length > 0) {
-      await cliente.from('janelas_trabalho').upsert(
+      const janUpsert = await cliente.from('janelas_trabalho').upsert(
         params.janelas.map((j) => ({
           usuario_id: uid,
           dia_semana: j.dia_semana,
@@ -281,6 +318,7 @@ export async function sincronizarRotinaNuvem(
         })),
         { onConflict: 'usuario_id,dia_semana' }
       );
+      if (janUpsert?.error) throw janUpsert.error;
     }
     await removerObsoletosPorId(
       cliente,
@@ -291,20 +329,28 @@ export async function sincronizarRotinaNuvem(
     );
 
     // 3. Treinos (upsert por cliente_id + remoção dos excluídos)
+    const uuidPorTreino = new Map<string, string>();
     if (params.treinos.length > 0) {
-      await cliente.from('treinos').upsert(
-        params.treinos.map((t, idx) => ({
-          usuario_id: uid,
-          cliente_id: t.id,
-          nome: t.nome,
-          duracao_completa: t.duracao_completa,
-          duracao_express: t.duracao_express,
-          dias_semana: t.dias_semana,
-          playlist_spotify: t.playlist_spotify ?? null,
-          ordem: idx,
-        })),
-        { onConflict: 'usuario_id,cliente_id' }
-      );
+      const trnUpsert = await cliente
+        .from('treinos')
+        .upsert(
+          params.treinos.map((t, idx) => ({
+            usuario_id: uid,
+            cliente_id: t.id,
+            nome: t.nome,
+            duracao_completa: t.duracao_completa,
+            duracao_express: t.duracao_express,
+            dias_semana: t.dias_semana,
+            playlist_spotify: t.playlist_spotify ?? null,
+            ordem: idx,
+          })),
+          { onConflict: 'usuario_id,cliente_id' }
+        )
+        .select('id, cliente_id');
+      if (trnUpsert?.error) throw trnUpsert.error;
+      for (const row of (trnUpsert?.data ?? []) as Record<string, unknown>[]) {
+        if (row.cliente_id && row.id) uuidPorTreino.set(String(row.cliente_id), String(row.id));
+      }
     }
     await removerObsoletosPorId(
       cliente,
@@ -315,17 +361,25 @@ export async function sincronizarRotinaNuvem(
     );
 
     // 4. Matérias (upsert por cliente_id + remoção das excluídas)
+    const uuidPorMateria = new Map<string, string>();
     if (params.materias.length > 0) {
-      await cliente.from('materias').upsert(
-        params.materias.map((m) => ({
-          usuario_id: uid,
-          cliente_id: m.id,
-          nome: m.nome,
-          prioridade: m.prioridade,
-          ultimo_estudo: m.ultimo_estudo ?? null,
-        })),
-        { onConflict: 'usuario_id,cliente_id' }
-      );
+      const matUpsert = await cliente
+        .from('materias')
+        .upsert(
+          params.materias.map((m) => ({
+            usuario_id: uid,
+            cliente_id: m.id,
+            nome: m.nome,
+            prioridade: m.prioridade,
+            ultimo_estudo: m.ultimo_estudo ?? null,
+          })),
+          { onConflict: 'usuario_id,cliente_id' }
+        )
+        .select('id, cliente_id');
+      if (matUpsert?.error) throw matUpsert.error;
+      for (const row of (matUpsert?.data ?? []) as Record<string, unknown>[]) {
+        if (row.cliente_id && row.id) uuidPorMateria.set(String(row.cliente_id), String(row.id));
+      }
     }
     await removerObsoletosPorId(
       cliente,
@@ -336,18 +390,29 @@ export async function sincronizarRotinaNuvem(
     );
 
     // 5. Entregas (upsert + remoção das excluídas)
+    const uuidPorEntrega = new Map<string, string>();
     if (params.entregas.length > 0) {
-      await cliente.from('entregas').upsert(
-        params.entregas.map((e) => ({
-          usuario_id: uid,
-          titulo: e.titulo,
-          prazo: e.prazo ?? null,
-          origem: e.uid ? 'moodle' : 'manual',
-          id_externo: e.uid ?? e.id,
-          concluida: e.concluida,
-        })),
-        { onConflict: 'usuario_id,origem,id_externo' }
-      );
+      const entUpsert = await cliente
+        .from('entregas')
+        .upsert(
+          params.entregas.map((e) => ({
+            usuario_id: uid,
+            materia_id: e.materia_id ? (uuidPorMateria.get(e.materia_id) ?? null) : null,
+            titulo: e.titulo,
+            prazo: e.prazo ?? null,
+            origem: e.uid ? 'moodle' : 'manual',
+            id_externo: e.uid ?? e.id,
+            concluida: e.concluida,
+          })),
+          { onConflict: 'usuario_id,origem,id_externo' }
+        )
+        .select('id, origem, id_externo');
+      if (entUpsert?.error) throw entUpsert.error;
+      for (const row of (entUpsert?.data ?? []) as Record<string, unknown>[]) {
+        if (row.id_externo && row.id) {
+          uuidPorEntrega.set(String(row.id_externo), String(row.id));
+        }
+      }
     }
     await removerObsoletosPorId(
       cliente,
@@ -362,7 +427,7 @@ export async function sincronizarRotinaNuvem(
       new Set(params.preferencias.map((p) => p.trim()).filter(Boolean))
     );
     if (prefsUnicas.length > 0) {
-      await cliente.from('preferencias').upsert(
+      const prefUpsert = await cliente.from('preferencias').upsert(
         prefsUnicas.map((texto) => ({
           usuario_id: uid,
           texto,
@@ -370,6 +435,7 @@ export async function sincronizarRotinaNuvem(
         })),
         { onConflict: 'usuario_id,texto', ignoreDuplicates: true }
       );
+      if (prefUpsert?.error) throw prefUpsert.error;
     }
     await removerObsoletosPorId(
       cliente,
@@ -380,7 +446,7 @@ export async function sincronizarRotinaNuvem(
     );
 
     // 7. Integrações (Moodle + Spotify + playlists geradas)
-    await cliente.from('integracoes').upsert(
+    const intUpsert = await cliente.from('integracoes').upsert(
       [
         {
           usuario_id: uid,
@@ -403,10 +469,11 @@ export async function sincronizarRotinaNuvem(
       ],
       { onConflict: 'usuario_id,provedor' }
     );
+    if (intUpsert?.error) throw intUpsert.error;
 
     // 8. Dia atual e blocos
     if (params.diaAtual) {
-      const { data: diaSalvo } = await cliente
+      const { data: diaSalvo, error: diaErr } = await cliente
         .from('dias')
         .upsert(
           {
@@ -421,17 +488,21 @@ export async function sincronizarRotinaNuvem(
         )
         .select('id')
         .maybeSingle();
+      if (diaErr) throw diaErr;
 
       const diaId = diaSalvo?.id as string | undefined;
       if (diaId) {
         if (params.diaAtual.blocos.length > 0) {
-          await cliente.from('blocos').upsert(
+          const blocoUpsert = await cliente.from('blocos').upsert(
             params.diaAtual.blocos.map((b) => ({
               usuario_id: uid,
               dia_id: diaId,
               cliente_id: b.id,
               tipo: b.tipo,
               versao: b.versao,
+              treino_id: b.treino_id ? (uuidPorTreino.get(b.treino_id) ?? null) : null,
+              materia_id: b.materia_id ? (uuidPorMateria.get(b.materia_id) ?? null) : null,
+              entrega_id: b.entrega_id ? (uuidPorEntrega.get(b.entrega_id) ?? null) : null,
               titulo: b.titulo,
               inicio: b.inicio ?? null,
               duracao_min: b.duracao_min,
@@ -441,19 +512,26 @@ export async function sincronizarRotinaNuvem(
             })),
             { onConflict: 'usuario_id,cliente_id' }
           );
+          if (blocoUpsert?.error) throw blocoUpsert.error;
         }
 
-        const { data: blocosNuvem } = await cliente
+        const { data: blocosNuvem, error: blSelErr } = await cliente
           .from('blocos')
           .select('id, cliente_id')
           .eq('usuario_id', uid)
           .eq('dia_id', diaId);
+        if (blSelErr) throw blSelErr;
         const idsBlocosAtuais = new Set(params.diaAtual.blocos.map((b) => b.id));
         const removerBlocos = ((blocosNuvem ?? []) as { id: string; cliente_id?: string }[])
           .filter((b) => !idsBlocosAtuais.has(String(b.cliente_id ?? b.id)))
           .map((b) => b.id);
         if (removerBlocos.length > 0) {
-          await cliente.from('blocos').delete().eq('usuario_id', uid).in('id', removerBlocos);
+          const blDel = await cliente
+            .from('blocos')
+            .delete()
+            .eq('usuario_id', uid)
+            .in('id', removerBlocos);
+          if (blDel?.error) throw blDel.error;
         }
       }
     }
@@ -485,6 +563,14 @@ let timerDebounce: ReturnType<typeof setTimeout> | null = null;
 let ultimoPayload: ParamsSyncNuvem | null = null;
 let filaSync: Promise<void> = Promise.resolve();
 
+export function cancelarSincronizacaoNuvem(): void {
+  if (timerDebounce) {
+    clearTimeout(timerDebounce);
+    timerDebounce = null;
+  }
+  ultimoPayload = null;
+}
+
 /** Agenda sincronização em nuvem com debounce e execução sequencial para evitar corridas */
 export function agendarSincronizacaoNuvem(params: ParamsSyncNuvem, atrasoMs = 400): void {
   if (!supabaseConfigurado) return;
@@ -493,6 +579,7 @@ export function agendarSincronizacaoNuvem(params: ParamsSyncNuvem, atrasoMs = 40
   timerDebounce = setTimeout(() => {
     timerDebounce = null;
     const payload = ultimoPayload;
+    ultimoPayload = null;
     if (!payload) return;
     filaSync = filaSync.then(() => sincronizarRotinaNuvem(payload));
   }, atrasoMs);

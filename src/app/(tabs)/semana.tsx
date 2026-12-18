@@ -166,11 +166,25 @@ export default function SemanaScreen() {
       setErroModal('Informe o nome do treino.');
       return;
     }
+    const comp = Number(durCompleta.trim());
+    const exp = Number(durExpress.trim());
+    if (!Number.isInteger(comp) || comp < 10 || comp > 240) {
+      setErroModal('Duração completa inválida (informe minutos inteiros entre 10 e 240).');
+      return;
+    }
+    if (!Number.isInteger(exp) || exp < 5 || exp > comp) {
+      setErroModal('Duração express inválida (entre 5 min e a duração completa).');
+      return;
+    }
+    if (diasTreino.length === 0) {
+      setErroModal('Selecione pelo menos um dia da semana para este treino.');
+      return;
+    }
     const dados = {
       nome,
-      duracao_completa: Math.max(10, Number(durCompleta) || 50),
-      duracao_express: Math.max(5, Number(durExpress) || 20),
-      dias_semana: diasTreino.length > 0 ? diasTreino : [1, 3, 5],
+      duracao_completa: comp,
+      duracao_express: exp,
+      dias_semana: diasTreino,
     };
     if (editandoTreinoId) atualizarTreino(editandoTreinoId, dados);
     else adicionarTreino(dados);
@@ -208,7 +222,11 @@ export default function SemanaScreen() {
       setErroModal('Informe o título da prova ou entrega.');
       return;
     }
-    const dias = Math.max(0, Number(diasPrazo) || 0);
+    const dias = Number(diasPrazo.trim() || '0');
+    if (!Number.isInteger(dias) || dias < 0 || dias > 365) {
+      setErroModal('Informe quantos dias faltam usando um número inteiro (0 a 365).');
+      return;
+    }
     const prazo = new Date(Date.now() + dias * 24 * 60 * 60 * 1000).toISOString();
     adicionarEntrega({ titulo, prazo, concluida: false });
     setTituloEntrega('');

@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import {
   atualizarPerfilUsuarioLocal,
   cadastrarUsuarioLocal,
+  consumirCodigoEmail,
   definirSessaoLocal,
   entrarComGoogleDemo,
   entrarUsuarioLocal,
@@ -19,8 +20,12 @@ import {
 } from '@/lib/bancoLocal';
 import { validarFotoPerfil } from '@/lib/fotoPerfil';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
+import { cancelarSincronizacaoNuvem } from '@/lib/syncSupabase';
+import { useRotina } from '@/stores/rotina';
 
 WebBrowser.maybeCompleteAuthSession();
+
+const trocasPkceEmCurso = new Map<string, Promise<boolean>>();
 
 type EstadoAuth = {
   sessao: Session | null;
@@ -82,46 +87,79 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
     void listarUsuariosLocais().then((contasSalvas) => set({ contasSalvas }));
 
     if (!supabaseConfigurado) {
-      void obterSessaoLocal().then((usuarioAtual) =>
-        set({
-          usuarioAtual,
-          modoDemo: usuarioAtual?.id === 'convidado',
-          carregando: false,
-        })
-      );
+      void obterSessaoLocal()
+        .then((usuarioAtual) =>
+          set({
+            usuarioAtual,
+            modoDemo: usuarioAtual?.id === 'convidado',
+            carregando: false,
+          })
+        )
+        .catch(() =>
+          set({
+            usuarioAtual: null,
+            modoDemo: false,
+            carregando: false,
+          })
+        );
       return () => {};
     }
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (data.session) {
+    let ativo = true;
+    let eventoAuthRecebido = false;
+
+    const { data } = supabase.auth.onAuthStateChange((evento, sessao) => {
+      if (!ativo) return;
+      eventoAuthRecebido = true;
+      if (sessao) {
         set({
-          sessao: data.session,
-          usuarioAtual: usuarioDeSessao(data.session),
+          sessao,
+          usuarioAtual: usuarioDeSessao(sessao),
+          modoDemo: false,
           carregando: false,
         });
-      } else {
-        const local = await obterSessaoLocal();
+      } else if (evento === 'SIGNED_OUT') {
+        set({ sessao: null, usuarioAtual: null, modoDemo: false, carregando: false });
+      }
+    });
+
+    supabase.auth
+      .getSession()
+      .then(async ({ data: res }) => {
+        if (!ativo || eventoAuthRecebido) return;
+        if (res.session) {
+          set({
+            sessao: res.session,
+            usuarioAtual: usuarioDeSessao(res.session),
+            carregando: false,
+          });
+        } else {
+          const local = await obterSessaoLocal();
+          if (!ativo || eventoAuthRecebido) return;
+          set({
+            sessao: null,
+            usuarioAtual: local,
+            modoDemo: local?.id === 'convidado',
+            carregando: false,
+          });
+        }
+      })
+      .catch(async () => {
+        if (!ativo || eventoAuthRecebido) return;
+        const local = await obterSessaoLocal().catch(() => null);
+        if (!ativo) return;
         set({
           sessao: null,
           usuarioAtual: local,
           modoDemo: local?.id === 'convidado',
           carregando: false,
         });
-      }
-    });
+      });
 
-    const { data } = supabase.auth.onAuthStateChange((evento, sessao) => {
-      if (sessao) {
-        set({
-          sessao,
-          usuarioAtual: usuarioDeSessao(sessao),
-          modoDemo: false,
-        });
-      } else if (evento === 'SIGNED_OUT') {
-        set({ sessao: null, usuarioAtual: null, modoDemo: false });
-      }
-    });
-    return () => data.subscription.unsubscribe();
+    return () => {
+      ativo = false;
+      data.subscription.unsubscribe();
+    };
   },
 
   cadastrarComEmail: async (nome, email, senha) => {
@@ -206,8 +244,12 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
   confirmarCadastroComCodigo: async ({ nome, email, senha, codigo }) => {
     set({ erro: null });
     try {
-      await validarCodigoEmail(email, codigo);
-      return await get().cadastrarComEmail(nome, email, senha);
+      await validarCodigoEmail(email, codigo, { manterAposValidacao: true });
+      const ok = await get().cadastrarComEmail(nome, email, senha);
+      if (ok) {
+        await consumirCodigoEmail(email);
+      }
+      return ok;
     } catch (e) {
       set({ erro: e instanceof Error ? e.message : 'Código inválido.' });
       return false;
@@ -251,16 +293,7 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
       const code = new URL(resultado.url).searchParams.get('code');
       if (!code) throw new Error('Código de autorização ausente');
 
-      const { data: troca, error: erroTroca } = await supabase.auth.exchangeCodeForSession(code);
-      if (erroTroca) throw erroTroca;
-      if (troca.session) {
-        set({
-          sessao: troca.session,
-          usuarioAtual: usuarioDeSessao(troca.session),
-          modoDemo: false,
-        });
-      }
-      return true;
+      return await get().concluirOAuthCallback(code);
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Falha ao entrar com Google.';
       const mensagem = /provider is not enabled|unsupported provider/i.test(msg)
@@ -272,33 +305,43 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
   },
 
   concluirOAuthCallback: async (code) => {
-    set({ erro: null });
-    try {
-      const { data: atual } = await supabase.auth.getSession();
-      if (atual.session) {
-        set({
-          sessao: atual.session,
-          usuarioAtual: usuarioDeSessao(atual.session),
-          modoDemo: false,
-        });
-        return true;
-      }
+    const emCurso = trocasPkceEmCurso.get(code);
+    if (emCurso) return emCurso;
 
-      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-      if (error) throw error;
-      if (data.session) {
-        set({
-          sessao: data.session,
-          usuarioAtual: usuarioDeSessao(data.session),
-          modoDemo: false,
-        });
-        return true;
+    const tarefa = (async () => {
+      set({ erro: null });
+      try {
+        const { data: atual } = await supabase.auth.getSession();
+        if (atual.session) {
+          set({
+            sessao: atual.session,
+            usuarioAtual: usuarioDeSessao(atual.session),
+            modoDemo: false,
+          });
+          return true;
+        }
+
+        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+        if (error) throw error;
+        if (data.session) {
+          set({
+            sessao: data.session,
+            usuarioAtual: usuarioDeSessao(data.session),
+            modoDemo: false,
+          });
+          return true;
+        }
+        return false;
+      } catch (e) {
+        set({ erro: e instanceof Error ? e.message : 'Não foi possível concluir o login.' });
+        return false;
+      } finally {
+        trocasPkceEmCurso.delete(code);
       }
-      return false;
-    } catch (e) {
-      set({ erro: e instanceof Error ? e.message : 'Não foi possível concluir o login.' });
-      return false;
-    }
+    })();
+
+    trocasPkceEmCurso.set(code, tarefa);
+    return tarefa;
   },
 
   entrarModoDemo: async () => {
@@ -343,7 +386,11 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
           },
         });
         if (error) throw error;
-        await supabase.from('perfis').update({ nome: nomeLimpo }).eq('id', sessao.user.id);
+        const { error: erroPerfil } = await supabase
+          .from('perfis')
+          .update({ nome: nomeLimpo })
+          .eq('id', sessao.user.id);
+        if (erroPerfil) throw erroPerfil;
         const atualizado = data.user
           ? {
               ...atual,
@@ -382,8 +429,14 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
   },
 
   sair: async () => {
-    if (supabaseConfigurado) await supabase.auth.signOut();
+    cancelarSincronizacaoNuvem();
+    try {
+      if (supabaseConfigurado) await supabase.auth.signOut();
+    } catch {
+      // garante saída local mesmo offline ou com sessão já expirada
+    }
     await definirSessaoLocal(null);
+    useRotina.getState().resetarSessao();
     set({ sessao: null, usuarioAtual: null, modoDemo: false, erro: null });
   },
 }));

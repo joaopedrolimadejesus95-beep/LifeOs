@@ -112,7 +112,7 @@ export default function ConfiguracoesScreen() {
       a.href = url;
       a.download = `lifeos-dados-lgpd-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       setFeedback({ tipo: 'sucesso', msg: 'Arquivo JSON exportado com todos os seus dados.' });
       return;
     }
@@ -163,7 +163,7 @@ export default function ConfiguracoesScreen() {
 
   const confirmarRevogarESair = () => {
     const executar = async () => {
-      limparTudo();
+      limparTudo(false);
       await revogarConsentimentoLgpd();
       await sair();
     };

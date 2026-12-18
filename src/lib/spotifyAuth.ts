@@ -83,6 +83,7 @@ export async function conectarSpotifyPKCE(): Promise<SpotifyToken> {
   const codeChallenge = digest.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
   const redirectUri = obterRedirectUriSpotify();
+  const state = base64Url(Crypto.getRandomBytes(16));
   const scopes = [
     'playlist-read-private',
     'playlist-modify-private',
@@ -97,13 +98,28 @@ export async function conectarSpotifyPKCE(): Promise<SpotifyToken> {
     `&client_id=${encodeURIComponent(CLIENT_ID)}` +
     `&scope=${encodeURIComponent(scopes)}` +
     `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+    `&state=${encodeURIComponent(state)}` +
     `&code_challenge_method=S256` +
     `&code_challenge=${encodeURIComponent(codeChallenge)}`;
 
   const res = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
   if (res.type !== 'success') throw new Error('Autorização cancelada.');
 
-  const code = new URL(res.url).searchParams.get('code');
+  const urlRetorno = new URL(res.url);
+  const erroOAuth = urlRetorno.searchParams.get('error');
+  if (erroOAuth) {
+    throw new Error(
+      erroOAuth === 'access_denied'
+        ? 'Permissão negada no Spotify.'
+        : `Spotify retornou erro: ${erroOAuth}`
+    );
+  }
+  const stateRetorno = urlRetorno.searchParams.get('state');
+  if (stateRetorno !== state) {
+    throw new Error('Validação de segurança (state) do Spotify falhou. Tente conectar novamente.');
+  }
+
+  const code = urlRetorno.searchParams.get('code');
   if (!code) throw new Error('Código do Spotify não recebido.');
 
   const body = new URLSearchParams({
@@ -134,32 +150,66 @@ export async function conectarSpotifyPKCE(): Promise<SpotifyToken> {
   return token;
 }
 
+let refreshSpotifyEmCurso: Promise<string | null> | null = null;
+
+export async function temTokenSpotifyUtilizavel(): Promise<boolean> {
+  const atual = await lerTokenSpotify();
+  if (!atual) return false;
+  return Date.now() < atual.expira_em - 60_000 || Boolean(atual.refresh_token);
+}
+
+async function renovarTokenSpotify(atual: SpotifyToken): Promise<string | null> {
+  if (!atual.refresh_token || !spotifyOAuthConfigurado) return null;
+  try {
+    const body = new URLSearchParams({
+      client_id: CLIENT_ID,
+      grant_type: 'refresh_token',
+      refresh_token: atual.refresh_token,
+    });
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    });
+    if (!res.ok) {
+      if (res.status === 400 || res.status === 401) {
+        await salvarToken(null);
+      }
+      return null;
+    }
+    const data = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+      scope?: string;
+    };
+    if (!data.access_token) {
+      await salvarToken(null);
+      return null;
+    }
+    const novo: SpotifyToken = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token ?? atual.refresh_token,
+      expira_em: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      scope: data.scope ?? atual.scope,
+    };
+    await salvarToken(novo);
+    return novo.access_token;
+  } catch {
+    return null;
+  }
+}
+
 async function obterTokenValido(): Promise<string | null> {
   const atual = await lerTokenSpotify();
   if (!atual) return null;
   if (Date.now() < atual.expira_em - 60_000) return atual.access_token;
+  if (refreshSpotifyEmCurso) return refreshSpotifyEmCurso;
 
-  if (!atual.refresh_token || !spotifyOAuthConfigurado) return null;
-  const body = new URLSearchParams({
-    client_id: CLIENT_ID,
-    grant_type: 'refresh_token',
-    refresh_token: atual.refresh_token,
+  refreshSpotifyEmCurso = renovarTokenSpotify(atual).finally(() => {
+    refreshSpotifyEmCurso = null;
   });
-  const res = await fetch('https://accounts.spotify.com/api/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: body.toString(),
-  });
-  if (!res.ok) return null;
-  const data = await res.json();
-  const novo: SpotifyToken = {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token ?? atual.refresh_token,
-    expira_em: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-    scope: data.scope ?? atual.scope,
-  };
-  await salvarToken(novo);
-  return novo.access_token;
+  return refreshSpotifyEmCurso;
 }
 
 /** Lista até 15 playlists reais da conta do usuário */
@@ -217,10 +267,9 @@ export async function controlarPlayerSpotify(acao: 'pause' | 'next'): Promise<bo
 
 /** Lê artistas, gêneros e músicas mais ouvidas do usuário quando conectado */
 export async function obterGostoMusicalSpotify(): Promise<GostoMusicalSpotify | null> {
-  const token = await obterTokenValido();
-  if (!token) return null;
-
   try {
+    const token = await obterTokenValido();
+    if (!token) return null;
     const [artistasRes, faixasRes] = await Promise.all([
       fetch('https://api.spotify.com/v1/me/top/artists?limit=6&time_range=medium_term', {
         headers: { Authorization: `Bearer ${token}` },
@@ -288,18 +337,17 @@ export async function criarPlaylistSpotifyPersonalizada(params: {
   const consultaFallback = `${params.nome} ${params.faixas[0]?.artista ?? ''}`.trim();
   const webFallback = `https://open.spotify.com/search/${encodeURIComponent(consultaFallback)}`;
 
-  const token = await obterTokenValido();
-  if (!token) {
-    return {
-      criadaNoSpotify: false,
-      nome: params.nome,
-      webUrl: webFallback,
-      faixasAdicionadas: 0,
-      aviso: 'Spotify não conectado. Salvei as faixas sugeridas no app para você ouvir ou conectar em Integrações.',
-    };
-  }
-
   try {
+    const token = await obterTokenValido();
+    if (!token) {
+      return {
+        criadaNoSpotify: false,
+        nome: params.nome,
+        webUrl: webFallback,
+        faixasAdicionadas: 0,
+        aviso: 'Spotify não conectado. Salvei as faixas sugeridas no app para você ouvir ou conectar em Integrações.',
+      };
+    }
     const meRes = await fetch('https://api.spotify.com/v1/me', {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -391,15 +439,28 @@ export async function criarPlaylistSpotifyPersonalizada(params: {
 
     const urisUnicas = Array.from(new Set(urisEncontradas.filter((u): u is string => Boolean(u))));
 
+    let faixasAdicionadas = 0;
+    let avisoFaixas: string | undefined;
+    let precisaReconectar: boolean | undefined;
+
     if (urisUnicas.length > 0) {
-      await fetch(`https://api.spotify.com/v1/playlists/${encodeURIComponent(playlist.id)}/tracks`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ uris: urisUnicas }),
-      });
+      const addRes = await fetch(
+        `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlist.id)}/tracks`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ uris: urisUnicas }),
+        }
+      );
+      if (addRes.ok) {
+        faixasAdicionadas = urisUnicas.length;
+      } else {
+        precisaReconectar = addRes.status === 401 || addRes.status === 403;
+        avisoFaixas = `A playlist foi criada vazia porque o Spotify não adicionou as faixas (erro ${addRes.status}).`;
+      }
     }
 
     return {
@@ -408,7 +469,9 @@ export async function criarPlaylistSpotifyPersonalizada(params: {
       nome: playlist.name,
       uri: playlist.uri,
       webUrl: playlist.external_urls?.spotify ?? `https://open.spotify.com/playlist/${playlist.id}`,
-      faixasAdicionadas: urisUnicas.length,
+      faixasAdicionadas,
+      ...(precisaReconectar ? { precisaReconectar } : {}),
+      ...(avisoFaixas ? { aviso: avisoFaixas } : {}),
     };
   } catch {
     return {

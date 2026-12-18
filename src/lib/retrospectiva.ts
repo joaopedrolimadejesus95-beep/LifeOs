@@ -34,9 +34,10 @@ function filtrarPorPeriodo(
 }
 
 export function formatarMinutos(totalMin: number): string {
-  if (totalMin <= 0) return '0 min';
-  const horas = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
+  const total = Math.round(totalMin);
+  if (total <= 0) return '0 min';
+  const horas = Math.floor(total / 60);
+  const mins = total % 60;
   if (horas === 0) return `${mins} min`;
   if (mins === 0) return `${horas}h`;
   return `${horas}h ${String(mins).padStart(2, '0')}m`;
@@ -116,8 +117,9 @@ export function gerarDadosRetrospectiva(params: {
       datasAdaptadas.add(ev.data);
     }
 
-    // Conta apenas eventos principais (exclui evento auxiliar de consistência)
+    // Conta apenas eventos principais (exclui evento auxiliar de consistência e baixa avulsa de entrega)
     if (ev.barra === 'consistencia') continue;
+    if (ev.categoria === 'entrega' && (ev.duracaoMin ?? 0) === 0) continue;
 
     totalMinutos += estimarMinutosEvento(ev);
 
@@ -127,10 +129,10 @@ export function gerarDadosRetrospectiva(params: {
     else estudosFeitos += 1;
 
     const nomeLimpo = ev.motivo
-      .replace(/^Estudar\s+/i, '')
+      .replace(/^Micro-passo:\s*/i, '')
       .replace(/^Revisão rápida:\s*/i, '')
       .replace(/^Micro-leitura:\s*/i, '')
-      .replace(/^Micro-passo:\s*/i, '')
+      .replace(/^Estudar\s+/i, '')
       .replace(/\s*\(express\)$/i, '')
       .replace(/\s*\(alongamento \/ micro\)$/i, '')
       .trim();

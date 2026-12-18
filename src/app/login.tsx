@@ -113,8 +113,16 @@ export default function LoginScreen() {
       }
 
       if (!etapaCodigo) {
-        if (nome.trim().length < 2 || senha.length < 4) {
-          await confirmarCadastroComCodigo({ nome, email, senha, codigo: '' });
+        if (nome.trim().length < 2) {
+          setErroLgpd('Informe seu nome (mínimo 2 letras).');
+          return;
+        }
+        if (!email.trim().includes('@') || !email.trim().includes('.')) {
+          setErroLgpd('Informe um e-mail válido.');
+          return;
+        }
+        if (senha.length < 4) {
+          setErroLgpd('A senha precisa ter pelo menos 4 caracteres.');
           return;
         }
         const res = await solicitarCodigoPorEmail(email);
@@ -152,6 +160,7 @@ export default function LoginScreen() {
       }
       return;
     }
+    limparErro();
     setModalGoogle(true);
   };
 
@@ -498,13 +507,21 @@ export default function LoginScreen() {
                 autoCapitalize="none"
                 style={estiloInput}
               />
+              {erro ? <StatusBanner tipo="erro" mensagem={erro} /> : null}
               <Botao
                 icone="logo-google"
                 rotulo="Entrar com esta conta"
                 desabilitado={ocupado}
                 onPress={() => void confirmarGoogleDemo()}
               />
-              <Botao rotulo="Cancelar" variante="ghost" onPress={() => setModalGoogle(false)} />
+              <Botao
+                rotulo="Cancelar"
+                variante="ghost"
+                onPress={() => {
+                  limparErro();
+                  setModalGoogle(false);
+                }}
+              />
             </ScrollView>
           </SafeAreaView>
         </KeyboardAvoidingView>

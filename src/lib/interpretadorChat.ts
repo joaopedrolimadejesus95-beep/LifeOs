@@ -132,7 +132,9 @@ export function geminiConfiguradoNoCliente(): boolean {
 }
 
 function normalizarHora(h: string, m?: string): string {
-  return `${String(Number(h) || 0).padStart(2, '0')}:${String(Number(m) || 0).padStart(2, '0')}`;
+  const horaNum = Math.max(0, Math.min(23, Number(h) || 0));
+  const minNum = Math.max(0, Math.min(59, Number(m) || 0));
+  return `${String(horaNum).padStart(2, '0')}:${String(minNum).padStart(2, '0')}`;
 }
 
 function extrairDiasSemana(texto: string): number[] {
@@ -149,21 +151,32 @@ function extrairDiasSemana(texto: string): number[] {
 }
 
 function extrairDeslocamentoMin(lower: string): number {
-  if (/meia\s+hora.*?(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i.test(lower)) return 30;
+  if (/meia\s+hora[^,.!?]{0,25}(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i.test(lower)) {
+    return 30;
+  }
+  const matchHoraMin = lower.match(
+    /(\d+)\s*h\s*(\d{2})[^,.!?]{0,20}(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i
+  );
+  if (matchHoraMin) return Number(matchHoraMin[1]) * 60 + Number(matchHoraMin[2]);
+
   const matchHoras = lower.match(
     /(\d+)\s*h(?:ora)?s?\s*(?:de\s+)?(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i
   );
   if (matchHoras) return Number(matchHoras[1]) * 60;
 
   const matchMin =
-    lower.match(/(\d{1,3})\s*(?:min|minutos).*?(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i) ||
-    lower.match(/(?:volta|tr[âa]nsito|deslocamento|[ôo]nibus)[^0-9]*(\d{1,3})\s*(?:min|minutos)/i);
+    lower.match(/(\d{1,3})\s*(?:min|minutos)\s*(?:de\s+|para\s+)?(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i) ||
+    lower.match(/(?:levo|leva|gasto|demoro|são)\s*(\d{1,3})\s*(?:min|minutos)[^,.!?]{0,25}(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i) ||
+    lower.match(/(?:volta|tr[âa]nsito|deslocamento|[ôo]nibus)[^0-9,.!?]{0,18}(\d{1,3})\s*(?:min|minutos)/i);
   return matchMin ? Number(matchMin[1]) : 30;
 }
 
 function separarListaNomes(bruto: string): string[] {
   const limpo = bruto
-    .replace(/\b(à noite|de manhã|à tarde|de tarde|nos dias livres|todos os dias)\b/gi, '')
+    .replace(
+      /(?:^|\s)(à noite|de manhã|à tarde|de tarde|nos dias livres|todos os dias)(?=$|[\s,.!?])/gi,
+      ''
+    )
     .trim();
   return limpo
     .split(/\s*,\s*|\s+e\s+/i)
@@ -416,9 +429,13 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
   }
 
   // 2. Trabalho (ex.: "trabalho das 8h às 17h", "levo 40 min", "terça e quinta pesados")
-  const matchTrabalho = lower.match(
-    /(?:trabalh\w*|expediente)[^0-9]*(\d{1,2})(?:h(\d{2})?|:(\d{2}))?\s*(?:às|as|a|-|ate|até)\s*(\d{1,2})(?:h(\d{2})?|:(\d{2}))?/
-  );
+  const matchTrabalho =
+    lower.match(
+      /(?:trabalh\w*|expediente)[^.\n]*?\bdas?\s+(\d{1,2})(?:h(\d{2})?|:(\d{2}))\s*(?:às|as|a|-|ate|até)\s*(\d{1,2})(?:h(\d{2})?|:(\d{2}))?/i
+    ) ||
+    lower.match(
+      /(?:trabalh\w*|expediente)[^0-9\n]{0,20}(\d{1,2})(?:h(\d{2})?|:(\d{2}))\s*(?:às|as|a|-|ate|até)\s*(\d{1,2})(?:h(\d{2})?|:(\d{2}))?/i
+    );
   if (matchTrabalho) {
     const inicio = normalizarHora(matchTrabalho[1], matchTrabalho[2] ?? matchTrabalho[3]);
     const fim = normalizarHora(matchTrabalho[4], matchTrabalho[5] ?? matchTrabalho[6]);
@@ -453,7 +470,9 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
     const matchFimReal = lower.match(
       /(?:saio|sair|acabo|termino|atras\w*)[^0-9]*(\d{1,2})(?:h(\d{2})?|:(\d{2}))/
     );
-    const cansado = /(morto|cansad|exausto|sem energia|esgotad|puxado|pesado)/i.test(lower);
+    const cansado =
+      /(morto|cansad|exausto|sem energia|esgotad|puxado)/i.test(lower) ||
+      (/pesado/i.test(lower) && !/treino\s+pesado/i.test(lower));
     const energiaMedia = /(m[ée]dia|mais ou menos|ok|normal)/i.test(lower);
     const energiaAlta = /(animad|energia alta|dispost|bem demais|100%)/i.test(lower);
 
@@ -461,7 +480,11 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
       !matchTrabalho &&
       (matchFimReal || cansado || (/hoje/i.test(lower) && (energiaMedia || energiaAlta)))
     ) {
-      const energia: NivelEnergia = cansado ? 'baixa' : energiaMedia ? 'media' : 'alta';
+      const energia: NivelEnergia = cansado
+        ? 'baixa'
+        : energiaAlta
+          ? 'alta'
+          : 'media';
       const fim_real = matchFimReal
         ? normalizarHora(matchFimReal[1], matchFimReal[2] ?? matchFimReal[3])
         : undefined;
@@ -492,17 +515,30 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
   ) {
     const matchFreq = lower.match(/(\d)\s*x/);
     const dias = extrairDiasSemana(texto);
+    const mapaFreqDias: Record<string, number[]> = {
+      '1': [1],
+      '2': [2, 4],
+      '3': [1, 3, 5],
+      '4': [1, 2, 4, 5],
+      '5': [1, 2, 3, 4, 5],
+      '6': [1, 2, 3, 4, 5, 6],
+      '7': [0, 1, 2, 3, 4, 5, 6],
+    };
     const dias_semana =
-      dias.length > 0
-        ? dias
-        : matchFreq?.[1] === '4'
-          ? [1, 2, 4, 5]
-          : matchFreq?.[1] === '2'
-            ? [2, 4]
-            : [1, 3, 5];
+      dias.length > 0 ? dias : (mapaFreqDias[matchFreq?.[1] ?? '3'] ?? [1, 3, 5]);
 
-    const matchDurMin = lower.match(/(\d{2,3})\s*(?:min|minutos)/);
-    const matchDurHora = lower.match(/(\d)\s*h(?:ora)?\b/);
+    const textoSemTrabalhoEDeslocamento = lower
+      .replace(matchTrabalho?.[0] ?? '', '')
+      .replace(
+        /\d{1,3}\s*(?:min|minutos)[^,.!?]{0,25}(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/gi,
+        ''
+      )
+      .replace(
+        /\d+\s*h(?:\s*\d{2}|(?:ora)?s?)[^,.!?]{0,25}(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/gi,
+        ''
+      );
+    const matchDurMin = textoSemTrabalhoEDeslocamento.match(/(\d{2,3})\s*(?:min|minutos)/);
+    const matchDurHora = textoSemTrabalhoEDeslocamento.match(/\b([1-3])\s*h(?:ora)?s?\b/);
     const duracao_completa = matchDurMin
       ? Math.max(15, Number(matchDurMin[1]))
       : matchDurHora
@@ -531,10 +567,11 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
     });
   }
 
-  // 7. Entrega / Prova (evita capturar "Trabalho das 8h às 17h" como entrega)
-  const matchEntrega = !matchTrabalho
-    ? texto.match(/(?:prova|trabalho|entrega|lista)\s+(?:de\s+)?([^,.!?]+)/i)
-    : null;
+  // 7. Entrega / Prova (evita capturar "Trabalho das 8h às 17h" ou pedido de ajuda)
+  const matchEntrega =
+    !matchTrabalho && !pedidoAjudaEstudo
+      ? texto.match(/(?:prova|trabalho|entrega|lista)\s+(?:de\s+)?([^,.!?]+)/i)
+      : null;
   if (matchEntrega) {
     const titulo = matchEntrega[0].trim();
     const dias_prazo = /amanh[ãa]/i.test(lower)
@@ -560,7 +597,7 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
     !pedidoPlaylist &&
     !pedidoAjudaEstudo &&
     matchMateria &&
-    !/para estudar|de estudar/i.test(lower)
+    !/para estudar|de estudar|estudar para/i.test(lower)
   ) {
     const nomes = separarListaNomes(matchMateria[1]);
     const prioridade: 1 | 2 | 3 = /urgent|important|dif[íi]cil|prioridade/i.test(lower) ? 3 : 2;
@@ -628,8 +665,7 @@ async function montarContextoRico() {
   let gostoMusical = null;
   try {
     const auth = await import('@/lib/spotifyAuth');
-    const token = await auth.lerTokenSpotify();
-    spotifyConectado = Boolean(token);
+    spotifyConectado = await auth.temTokenSpotifyUtilizavel();
     if (spotifyConectado) {
       gostoMusical = await auth.obterGostoMusicalSpotify();
     }
@@ -677,22 +713,26 @@ export async function enviarParaAssistente(
   const contexto = await montarContextoRico();
 
   if (supabaseConfigurado) {
-    const { data: sessaoData } = await supabase.auth.getSession();
-    if (sessaoData.session) {
-      try {
+    try {
+      const { data: sessaoData } = await supabase.auth.getSession();
+      if (sessaoData.session) {
         const { data, error } = await supabase.functions.invoke('chat-rotina', {
           body: { mensagem, contexto, historico },
         });
         if (!error && data && Array.isArray(data.acoes)) {
+          const { normalizarAcaoGemini } = await import('@/lib/geminiChat');
+          const acoesValidadas = (data.acoes as Record<string, unknown>[])
+            .map((a) => normalizarAcaoGemini(String(a?.tipo ?? ''), a ?? {}))
+            .filter((a): a is AcaoChat => Boolean(a));
           return {
             respostaTexto: data.respostaTexto || 'Confira as mudanças sugeridas:',
-            acoes: data.acoes,
+            acoes: acoesValidadas,
             origem: 'gemini',
           };
         }
-      } catch {
-        // Cai para chave direta ou interpretador local
       }
+    } catch {
+      // Cai para chave direta ou interpretador local
     }
   }
 
@@ -748,7 +788,8 @@ export function aplicarAcoesChat(acoes: AcaoChat[]) {
         });
         break;
       case 'criar_entrega': {
-        const prazo = new Date(Date.now() + acao.dias_prazo * 24 * 60 * 60 * 1000).toISOString();
+        const diasSeguro = Number.isFinite(acao.dias_prazo) ? Math.max(0, acao.dias_prazo) : 3;
+        const prazo = new Date(Date.now() + diasSeguro * 24 * 60 * 60 * 1000).toISOString();
         s.adicionarEntrega({ titulo: acao.titulo, prazo, concluida: false });
         break;
       }
@@ -824,7 +865,9 @@ export async function aplicarAcoesChatAsync(acoes: AcaoChat[]): Promise<Resultad
     }
 
     const playlistSalva: PlaylistGerada = {
-      id: resultado.id ?? `pl_${Date.now().toString(36)}`,
+      id:
+        resultado.id ??
+        `pl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
       nome: resultado.nome,
       atividade: acao.atividade,
       estilo: acao.estilo,

@@ -41,22 +41,31 @@ type EstadoTema = {
   definirModo: (modo: ModoTemaPreferencia) => void;
 };
 
+let alteradoPeloUsuario = false;
+
 export const usePreferenciaTema = create<EstadoTema>((set) => ({
   modo: lerInicialSincrono(),
   hidratado: Platform.OS === 'web',
   carregar: async () => {
     try {
       if (Platform.OS === 'web' && typeof localStorage !== 'undefined') {
-        set({ modo: validarModo(localStorage.getItem(CHAVE_TEMA)), hidratado: true });
+        if (!alteradoPeloUsuario) {
+          set({ modo: validarModo(localStorage.getItem(CHAVE_TEMA)), hidratado: true });
+        }
         return;
       }
       const salvo = await AsyncStorage.getItem(CHAVE_TEMA);
-      set({ modo: validarModo(salvo), hidratado: true });
+      if (!alteradoPeloUsuario) {
+        set({ modo: validarModo(salvo), hidratado: true });
+      } else {
+        set({ hidratado: true });
+      }
     } catch {
       set({ hidratado: true });
     }
   },
   definirModo: (modo) => {
+    alteradoPeloUsuario = true;
     set({ modo, hidratado: true });
     void salvarTema(modo);
   },

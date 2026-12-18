@@ -51,6 +51,7 @@ export default function HojeScreen() {
   const usuarioAtual = useAuth((s) => s.usuarioAtual);
 
   const {
+    usuarioIdAtivo,
     janelas,
     treinos,
     materias,
@@ -73,15 +74,27 @@ export default function HojeScreen() {
   } = useRotina();
 
   const redirecionouRef = useRef(false);
+  const usuarioEsperado = usuarioAtual?.id ?? 'convidado';
   const semBase =
     janelas.length === 0 && treinos.length === 0 && materias.length === 0 && entregas.length === 0;
 
   useEffect(() => {
-    if (nuvemVerificada && !onboardingConcluido && semBase && !redirecionouRef.current) {
+    redirecionouRef.current = false;
+  }, [usuarioEsperado]);
+
+  useEffect(() => {
+    if (
+      hidratado &&
+      nuvemVerificada &&
+      usuarioIdAtivo === usuarioEsperado &&
+      !onboardingConcluido &&
+      semBase &&
+      !redirecionouRef.current
+    ) {
       redirecionouRef.current = true;
       router.replace('/cadastro-inicial');
     }
-  }, [nuvemVerificada, onboardingConcluido, semBase]);
+  }, [hidratado, nuvemVerificada, usuarioIdAtivo, usuarioEsperado, onboardingConcluido, semBase]);
 
   const hoje = dataLocalISO();
   const diaSemana = new Date().getDay();
@@ -135,7 +148,9 @@ export default function HojeScreen() {
     const executar = tipo === 'caotico' ? ativarDiaCaotico : ativarDescansoPlanejado;
 
     if (Platform.OS === 'web') {
-      if (blocos.every((b) => b.status === 'concluido') || window.confirm(`${titulo}\n\n${msg}`)) {
+      const precisaConfirmar =
+        tipo === 'descanso' ? blocos.length > 0 : blocos.some((b) => b.status === 'pendente');
+      if (!precisaConfirmar || window.confirm(`${titulo}\n\n${msg}`)) {
         executar();
       }
       return;

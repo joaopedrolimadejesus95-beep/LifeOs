@@ -117,9 +117,9 @@ export function playlistParaBloco(
     if (versao !== 'completa' && config.playlistTreinoLeve?.trim()) {
       return normalizarLinkSpotify(config.playlistTreinoLeve);
     }
-    return normalizarLinkSpotify(config.playlistTreino || SPOTIFY_PADRAO.playlistTreino);
+    return normalizarLinkSpotify(config.playlistTreino?.trim() || SPOTIFY_PADRAO.playlistTreino);
   }
-  return normalizarLinkSpotify(config.playlistEstudo || SPOTIFY_PADRAO.playlistEstudo);
+  return normalizarLinkSpotify(config.playlistEstudo?.trim() || SPOTIFY_PADRAO.playlistEstudo);
 }
 
 /**

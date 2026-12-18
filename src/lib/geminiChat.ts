@@ -310,51 +310,256 @@ function formatarHistorico(historico?: MensagemHistoricoChat[]): string {
   return `\nHistórico recente da conversa:\n${linhas.join('\n')}\n`;
 }
 
-function normalizarAcaoGemini(nome: string, args: Record<string, unknown>): AcaoChat | null {
-  const resumoPadrao = typeof args.resumo === 'string' && args.resumo.trim() ? args.resumo.trim() : '';
+function normalizarDiasLista(bruto: unknown, fallback: number[]): number[] {
+  if (!Array.isArray(bruto)) return fallback;
+  const limpos = bruto
+    .map((d) => Number(d))
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+  return limpos.length > 0 ? Array.from(new Set(limpos)) : fallback;
+}
 
-  if (nome === 'criar_playlist_spotify') {
-    const atividadeBruta = String(args.atividade ?? 'estudo');
-    const atividade =
-      atividadeBruta === 'treino' || atividadeBruta === 'treino_leve' ? atividadeBruta : 'estudo';
-    const faixasBrutas = Array.isArray(args.faixas) ? args.faixas : [];
-    const faixas = faixasBrutas
-      .map((item) => {
-        if (!item || typeof item !== 'object') return null;
-        const obj = item as { titulo?: unknown; artista?: unknown };
-        const titulo = String(obj.titulo ?? '').trim();
-        const artista = String(obj.artista ?? '').trim();
-        if (!titulo) return null;
-        return { titulo, artista: artista || 'Artista variado' };
-      })
-      .filter((f): f is { titulo: string; artista: string } => Boolean(f))
-      .slice(0, 12);
+function textoValido(valor: unknown): string {
+  return typeof valor === 'string' ? valor.trim() : '';
+}
 
-    const nomePlaylist = String(args.nome ?? 'Mix LifeOs').trim() || 'Mix LifeOs';
-    const estilo = String(args.estilo ?? 'Personalizada').trim() || 'Personalizada';
-    const descricao =
-      String(args.descricao ?? `Playlist de ${atividade} criada pelo LifeOs`).trim() ||
-      'Criada pelo LifeOs';
+export function normalizarAcaoGemini(nome: string, args: Record<string, unknown>): AcaoChat | null {
+  const resumoPadrao = textoValido(args.resumo);
 
-    return {
-      tipo: 'criar_playlist_spotify',
-      nome: nomePlaylist,
-      atividade,
-      estilo,
-      descricao,
-      faixas,
-      treino_id: typeof args.treino_id === 'string' ? args.treino_id : undefined,
-      resumo:
-        resumoPadrao ||
-        `Playlist "${nomePlaylist}" (${estilo}, ${faixas.length} faixas) para ${atividade.replace('_', ' ')}`,
-    };
+  switch (nome) {
+    case 'definir_trabalho': {
+      const inicio = textoValido(args.inicio) || '09:00';
+      const fim = textoValido(args.fim) || '18:00';
+      const deslNum = Number(args.deslocamento_min);
+      const deslocamento_min =
+        Number.isFinite(deslNum) && deslNum >= 0 ? Math.min(300, Math.round(deslNum)) : 30;
+      const dias_pesados = Array.isArray(args.dias_pesados)
+        ? args.dias_pesados
+            .map((d) => Number(d))
+            .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        : [];
+      return {
+        tipo: 'definir_trabalho',
+        inicio,
+        fim,
+        deslocamento_min,
+        dias_pesados,
+        resumo: resumoPadrao || `Trabalho ${inicio}–${fim} (+${deslocamento_min} min desloc.)`,
+      };
+    }
+
+    case 'criar_treino': {
+      const nomeTreino = textoValido(args.nome) || 'Treino';
+      const comp = Number(args.duracao_completa);
+      const duracao_completa = Number.isFinite(comp) && comp > 0 ? Math.round(comp) : 50;
+      const exp = Number(args.duracao_express);
+      const duracao_express =
+        Number.isFinite(exp) && exp > 0 ? Math.round(exp) : Math.max(10, Math.round(duracao_completa * 0.4));
+      const dias_semana = normalizarDiasLista(args.dias_semana, [1, 3, 5]);
+      return {
+        tipo: 'criar_treino',
+        nome: nomeTreino,
+        duracao_completa,
+        duracao_express,
+        dias_semana,
+        resumo: resumoPadrao || `${nomeTreino} (${duracao_completa} min / ${duracao_express} min express)`,
+      };
+    }
+
+    case 'atualizar_treino': {
+      const id = textoValido(args.id);
+      if (!id) return null;
+      const comp = Number(args.duracao_completa);
+      const exp = Number(args.duracao_express);
+      return {
+        tipo: 'atualizar_treino',
+        id,
+        ...(textoValido(args.nome) ? { nome: textoValido(args.nome) } : {}),
+        ...(Number.isFinite(comp) && comp > 0 ? { duracao_completa: Math.round(comp) } : {}),
+        ...(Number.isFinite(exp) && exp > 0 ? { duracao_express: Math.round(exp) } : {}),
+        ...(Array.isArray(args.dias_semana)
+          ? { dias_semana: normalizarDiasLista(args.dias_semana, [1, 3, 5]) }
+          : {}),
+        resumo: resumoPadrao || 'Atualizar treino',
+      };
+    }
+
+    case 'remover_treino': {
+      const id = textoValido(args.id);
+      if (!id) return null;
+      const nomeTreino = textoValido(args.nome) || 'Treino';
+      return {
+        tipo: 'remover_treino',
+        id,
+        nome: nomeTreino,
+        resumo: resumoPadrao || `Remover treino ${nomeTreino}`,
+      };
+    }
+
+    case 'criar_materia': {
+      const nomeMateria = textoValido(args.nome);
+      if (!nomeMateria) return null;
+      const prioRaw = Number(args.prioridade);
+      const prioridade: 1 | 2 | 3 = prioRaw === 3 ? 3 : prioRaw === 1 ? 1 : 2;
+      return {
+        tipo: 'criar_materia',
+        nome: nomeMateria,
+        prioridade,
+        resumo: resumoPadrao || `Adicionar matéria "${nomeMateria}"`,
+      };
+    }
+
+    case 'atualizar_materia': {
+      const id = textoValido(args.id);
+      if (!id) return null;
+      const prioRaw = Number(args.prioridade);
+      return {
+        tipo: 'atualizar_materia',
+        id,
+        ...(textoValido(args.nome) ? { nome: textoValido(args.nome) } : {}),
+        ...(prioRaw === 1 || prioRaw === 2 || prioRaw === 3 ? { prioridade: prioRaw } : {}),
+        resumo: resumoPadrao || 'Atualizar matéria',
+      };
+    }
+
+    case 'remover_materia': {
+      const id = textoValido(args.id);
+      if (!id) return null;
+      const nomeMateria = textoValido(args.nome) || 'Matéria';
+      return {
+        tipo: 'remover_materia',
+        id,
+        nome: nomeMateria,
+        resumo: resumoPadrao || `Remover matéria ${nomeMateria}`,
+      };
+    }
+
+    case 'criar_entrega': {
+      const titulo = textoValido(args.titulo);
+      if (!titulo) return null;
+      const diasRaw = Number(args.dias_prazo);
+      const dias_prazo = Number.isFinite(diasRaw) ? Math.max(0, Math.round(diasRaw)) : 3;
+      return {
+        tipo: 'criar_entrega',
+        titulo,
+        dias_prazo,
+        resumo: resumoPadrao || `Entrega "${titulo}" para daqui a ${dias_prazo} dia(s)`,
+      };
+    }
+
+    case 'concluir_entrega': {
+      const id = textoValido(args.id);
+      if (!id) return null;
+      const titulo = textoValido(args.titulo) || 'Entrega';
+      return {
+        tipo: 'concluir_entrega',
+        id,
+        titulo,
+        resumo: resumoPadrao || `Alternar entrega "${titulo}"`,
+      };
+    }
+
+    case 'remover_entrega': {
+      const id = textoValido(args.id);
+      if (!id) return null;
+      const titulo = textoValido(args.titulo) || 'Entrega';
+      return {
+        tipo: 'remover_entrega',
+        id,
+        titulo,
+        resumo: resumoPadrao || `Remover entrega "${titulo}"`,
+      };
+    }
+
+    case 'reorganizar_dia': {
+      const e = textoValido(args.energia);
+      const energia = e === 'alta' || e === 'baixa' ? e : 'media';
+      const fim_real = textoValido(args.fim_real) || undefined;
+      return {
+        tipo: 'reorganizar_dia',
+        energia,
+        ...(fim_real ? { fim_real } : {}),
+        resumo: resumoPadrao || `Ajustar hoje para energia ${energia}`,
+      };
+    }
+
+    case 'gerenciar_bloco_hoje': {
+      const bloco_id = textoValido(args.bloco_id);
+      const acao = textoValido(args.acao_bloco);
+      if (
+        !bloco_id ||
+        (acao !== 'concluir' && acao !== 'reduzir' && acao !== 'micro' && acao !== 'adiar')
+      ) {
+        return null;
+      }
+      return {
+        tipo: 'gerenciar_bloco_hoje',
+        bloco_id,
+        acao_bloco: acao,
+        resumo: resumoPadrao || 'Atualizar bloco de hoje',
+      };
+    }
+
+    case 'dia_caotico':
+      return {
+        tipo: 'dia_caotico',
+        resumo: resumoPadrao || 'Ativar Modo Dia Caótico (reduzir hoje para 1 micro-passo)',
+      };
+
+    case 'descanso_planejado':
+      return {
+        tipo: 'descanso_planejado',
+        resumo: resumoPadrao || 'Marcar hoje como Descanso Planejado',
+      };
+
+    case 'salvar_preferencia': {
+      const texto = textoValido(args.texto);
+      if (!texto) return null;
+      return {
+        tipo: 'salvar_preferencia',
+        texto,
+        resumo: resumoPadrao || `Salvar preferência: "${texto}"`,
+      };
+    }
+
+    case 'criar_playlist_spotify': {
+      const atividadeBruta = String(args.atividade ?? 'estudo');
+      const atividade =
+        atividadeBruta === 'treino' || atividadeBruta === 'treino_leve' ? atividadeBruta : 'estudo';
+      const faixasBrutas = Array.isArray(args.faixas) ? args.faixas : [];
+      const faixas = faixasBrutas
+        .map((item) => {
+          if (!item || typeof item !== 'object') return null;
+          const obj = item as { titulo?: unknown; artista?: unknown };
+          const titulo = String(obj.titulo ?? '').trim();
+          const artista = String(obj.artista ?? '').trim();
+          if (!titulo) return null;
+          return { titulo, artista: artista || 'Artista variado' };
+        })
+        .filter((f): f is { titulo: string; artista: string } => Boolean(f))
+        .slice(0, 12);
+
+      const nomePlaylist = textoValido(args.nome) || 'Mix LifeOs';
+      const estilo = textoValido(args.estilo) || 'Personalizada';
+      const descricao =
+        textoValido(args.descricao) || `Playlist de ${atividade} criada pelo LifeOs`;
+
+      return {
+        tipo: 'criar_playlist_spotify',
+        nome: nomePlaylist,
+        atividade,
+        estilo,
+        descricao,
+        faixas,
+        treino_id: typeof args.treino_id === 'string' ? args.treino_id : undefined,
+        resumo:
+          resumoPadrao ||
+          `Playlist "${nomePlaylist}" (${estilo}, ${faixas.length} faixas) para ${atividade.replace('_', ' ')}`,
+      };
+    }
+
+    default:
+      return null;
   }
-
-  return {
-    tipo: nome,
-    ...args,
-    ...(resumoPadrao ? { resumo: resumoPadrao } : {}),
-  } as AcaoChat;
 }
 
 export async function chamarGeminiDireto(
@@ -385,6 +590,10 @@ export async function chamarGeminiDireto(
       );
       if (acao) acoes.push(acao);
     } else if (step.type === 'model_output') {
+      const erroStep = (step as { error?: { message?: string } }).error;
+      if (erroStep && (!step.content || step.content.length === 0)) {
+        throw new Error(erroStep.message || 'Erro retornado pelo modelo.');
+      }
       for (const part of step.content ?? []) {
         if (part.type === 'text' && part.text) {
           textos.push(part.text);

@@ -263,6 +263,7 @@ export default function RetrospectivaScreen() {
   const nomeUsuario = usuarioAtual?.nome ? usuarioAtual.nome.split(' ')[0] : 'meu.ritmo';
 
   const compartilharStories = async () => {
+    if (exportando) return;
     setStatus(null);
     setExportando(true);
     try {
@@ -291,7 +292,10 @@ export default function RetrospectivaScreen() {
         mimeType: 'image/png',
         dialogTitle: 'Compartilhar no WhatsApp, Instagram Stories...',
       });
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && e.name === 'AbortError') {
+        return;
+      }
       setStatus({
         tipo: 'erro',
         texto: 'Não foi possível gerar a imagem. Toque em "Tela cheia" para tirar print.',
@@ -326,7 +330,10 @@ export default function RetrospectivaScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Fechar retrospectiva"
-            onPress={() => router.back()}
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/');
+            }}
             style={styles.btnTopo}>
             <Ionicons name="close" size={24} color={tema.textSecondary} />
           </Pressable>

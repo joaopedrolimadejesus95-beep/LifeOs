@@ -107,7 +107,7 @@ export function Botao({
         <Ionicons
           name={icone}
           size={17}
-          color={primario ? tema.onAccent : tema.text}
+          color={primario ? tema.onAccent : ghost ? tema.textSecondary : tema.text}
         />
       ) : null}
       <ThemedText

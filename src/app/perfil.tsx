@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { AvatarPerfil } from '@/components/avatar-perfil';
@@ -45,6 +45,28 @@ export default function PerfilScreen() {
   const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [mensagem, setMensagem] = useState<string | null>(null);
+
+  useEffect(() => {
+    limparErro();
+  }, [limparErro]);
+
+  useEffect(() => {
+    if (!usuarioAtual) return;
+    setNome(usuarioAtual.nome ?? '');
+    setObjetivo(usuarioAtual.objetivo ?? '');
+    setBio(usuarioAtual.bio ?? '');
+    setAvatarIcone(usuarioAtual.avatarEmoji ?? '');
+    setAvatarCor(usuarioAtual.avatarCor ?? CORES_AVATAR[0]);
+    setAvatarFoto(usuarioAtual.avatarFoto ?? '');
+  }, [
+    usuarioAtual?.id,
+    usuarioAtual?.nome,
+    usuarioAtual?.objetivo,
+    usuarioAtual?.bio,
+    usuarioAtual?.avatarEmoji,
+    usuarioAtual?.avatarCor,
+    usuarioAtual?.avatarFoto,
+  ]);
 
   const barras = somarBarras(eventosXp ?? []);
   const totalXp = barras.foco + barras.corpo + barras.consistencia;
@@ -104,7 +126,11 @@ export default function PerfilScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Fechar perfil"
-          onPress={() => router.back()}
+          onPress={() => {
+            limparErro();
+            if (router.canGoBack()) router.back();
+            else router.replace('/');
+          }}
           style={styles.btnFechar}>
           <Ionicons name="close" size={24} color={tema.textSecondary} />
         </Pressable>

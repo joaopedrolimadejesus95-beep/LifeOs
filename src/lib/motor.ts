@@ -108,7 +108,7 @@ export function gerarBlocosDoDia(params: {
 
   // 1. Entregas urgentes (<= 48h) ou preparo leve pré-prazo (48h .. 7 dias)
   const pendentesComPrazo = entregas
-    .filter((e) => !e.concluida && e.prazo)
+    .filter((e) => !e.concluida && e.prazo && !Number.isNaN(new Date(e.prazo).getTime()))
     .sort((a, b) => new Date(a.prazo!).getTime() - new Date(b.prazo!).getTime());
 
   const entregaUrgente = pendentesComPrazo.find(
@@ -196,10 +196,10 @@ export function gerarBlocosDoDia(params: {
     });
   }
 
-  // Distribui horários sequenciais a partir da janela livre
-  let cursorMin = Math.min(inicioLivreMin, FIM_DO_DIA_MIN - 15);
+  // Distribui horários sequenciais a partir da janela livre (sem retroceder antes de inicioLivreMin)
+  let cursorMin = inicioLivreMin;
   return candidatos.slice(0, limiteBlocos).map((b) => {
-    const inicio = horaDeMinutos(cursorMin);
+    const inicio = cursorMin <= FIM_DO_DIA_MIN ? horaDeMinutos(cursorMin) : null;
     cursorMin += b.duracao_min + 10;
     return { ...b, inicio };
   });

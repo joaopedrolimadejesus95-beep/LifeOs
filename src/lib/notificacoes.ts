@@ -25,12 +25,18 @@ export async function pedirPermissaoNotificacoes(): Promise<boolean> {
  */
 export async function agendarRitualFimExpediente(hhmm: string): Promise<boolean> {
   if (Platform.OS === 'web') return false;
+  const match = hhmm.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return false;
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return false;
+  }
+
   const permitido = await pedirPermissaoNotificacoes();
   if (!permitido) return false;
 
   await Notifications.cancelAllScheduledNotificationsAsync();
-  const [hour, minute] = hhmm.split(':').map(Number);
-  if (Number.isNaN(hour) || Number.isNaN(minute)) return false;
 
   await Notifications.scheduleNotificationAsync({
     content: {
