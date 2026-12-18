@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { type ComponentRef, useEffect, useRef, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -23,6 +23,7 @@ import {
   type AcaoChat,
   type MensagemHistoricoChat,
 } from '@/lib/interpretadorChat';
+import { lerConsentimentoLgpd } from '@/lib/lgpd';
 import { abrirUrlSpotify, urlBuscaSpotify, type PlaylistGerada } from '@/lib/spotify';
 import { useRotina } from '@/stores/rotina';
 
@@ -68,7 +69,17 @@ export default function ChatScreen() {
   const [enviando, setEnviando] = useState(false);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [mensagens, setMensagens] = useState<Mensagem[]>([MENSAGEM_INICIAL]);
-  const iaAtiva = geminiConfiguradoNoCliente();
+  const [iaAutorizada, setIaAutorizada] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      void lerConsentimentoLgpd().then((c) => {
+        setIaAutorizada(c ? c.autorizouIa : true);
+      });
+    }, [])
+  );
+
+  const iaAtiva = geminiConfiguradoNoCliente() && iaAutorizada;
 
   const temRotina = useRotina(
     (s) => s.janelas.length > 0 || s.treinos.length > 0 || s.materias.length > 0
@@ -167,7 +178,11 @@ export default function ChatScreen() {
                 <ThemedText
                   type="small"
                   style={{ color: iaAtiva ? tema.accent : tema.textSecondary, fontSize: 12 }}>
-                  {iaAtiva ? 'Gemini conectado' : 'Modo local'}
+                  {iaAtiva
+                    ? 'Gemini conectado'
+                    : iaAutorizada
+                      ? 'Modo local'
+                      : 'IA pausada (LGPD)'}
                 </ThemedText>
               </View>
             </View>

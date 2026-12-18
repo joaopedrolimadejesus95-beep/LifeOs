@@ -37,6 +37,11 @@ export default function AppTabs() {
               Progresso
             </TabButton>
           </TabTrigger>
+          <TabTrigger name="configuracoes" href="/configuracoes" asChild>
+            <TabButton icone="settings-outline" iconeAtivo="settings">
+              Ajustes
+            </TabButton>
+          </TabTrigger>
         </CustomTabList>
       </TabList>
     </Tabs>

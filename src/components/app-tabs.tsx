@@ -34,6 +34,14 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Label>Progresso</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="chart.bar.fill" md="trending_up" />
       </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="configuracoes">
+        <NativeTabs.Trigger.Label>Ajustes</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: 'gearshape', selected: 'gearshape.fill' }}
+          md="settings"
+        />
+      </NativeTabs.Trigger>
     </NativeTabs>
   );
 }
