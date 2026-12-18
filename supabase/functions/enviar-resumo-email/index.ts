@@ -2,6 +2,17 @@
 // Deploy: supabase functions deploy enviar-resumo-email
 // Segredo necessário: supabase secrets set RESEND_API_KEY=re_...
 
+import { exigirUsuarioAutenticado } from '../_shared/auth.ts';
+
+function escaparHtml(valor: string): string {
+  return valor
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -33,7 +44,7 @@ function montarHtmlCodigo(p: PayloadEmail): string {
       <h1 style="margin:0 0 12px;font-size:20px;">Seu código de acesso</h1>
       <p style="margin:0 0 16px;color:#8B93A7;font-size:14px;">Use o código abaixo para confirmar seu e-mail no LifeOs (válido por 10 minutos):</p>
       <div style="background:#0B0D11;border:1px solid #232836;border-radius:12px;padding:16px;text-align:center;font-size:28px;font-weight:800;letter-spacing:6px;color:#637BFF;">
-        ${p.codigo ?? '000000'}
+        ${escaparHtml(p.codigo ?? '000000')}
       </div>
     </div>
   </div>`;
@@ -43,16 +54,16 @@ function montarHtmlDiario(p: PayloadEmail): string {
   const itens = (p.blocos ?? [])
     .map(
       (b) =>
-        `<li style="margin:8px 0;color:#1B1D22;"><strong>${b.inicio ? `${b.inicio} · ` : ''}${b.titulo}</strong> <span style="color:#6B6F78;">(${b.duracao_min} min)</span></li>`
+        `<li style="margin:8px 0;color:#1B1D22;"><strong>${b.inicio ? `${escaparHtml(b.inicio)} · ` : ''}${escaparHtml(b.titulo)}</strong> <span style="color:#6B6F78;">(${Number(b.duracao_min) || 0} min)</span></li>`
     )
     .join('');
 
   return `
   <div style="font-family:Inter,Arial,sans-serif;background:#F7F6F2;padding:24px;">
     <div style="max-width:480px;margin:0 auto;background:#FFFFFF;border-radius:16px;padding:24px;">
-      <p style="margin:0 0 4px;color:#6B6F78;font-size:13px;">RITMO · BRIEFING DIÁRIO</p>
-      <h1 style="margin:0 0 12px;color:#1B1D22;font-size:22px;">Bom dia${p.nome ? `, ${p.nome}` : ''}!</h1>
-      <p style="margin:0 0 16px;color:#6B6F78;font-size:14px;">${p.trabalhoResumo ?? 'Dia pronto para começar.'} · Modo sugerido: <strong>${p.modo ?? 'Padrão'}</strong></p>
+      <p style="margin:0 0 4px;color:#6B6F78;font-size:13px;">LIFEOS · BRIEFING DIÁRIO</p>
+      <h1 style="margin:0 0 12px;color:#1B1D22;font-size:22px;">Bom dia${p.nome ? `, ${escaparHtml(p.nome)}` : ''}!</h1>
+      <p style="margin:0 0 16px;color:#6B6F78;font-size:14px;">${escaparHtml(p.trabalhoResumo ?? 'Dia pronto para começar.')} · Modo sugerido: <strong>${escaparHtml(p.modo ?? 'Padrão')}</strong></p>
       <div style="background:#F7F6F2;border-radius:12px;padding:16px;margin-bottom:16px;">
         <p style="margin:0 0 8px;font-weight:700;color:#1B1D22;font-size:14px;">Seus blocos de hoje</p>
         <ul style="margin:0;padding-left:18px;">${itens || '<li style="color:#6B6F78;">Nenhum bloco pendente.</li>'}</ul>
@@ -77,6 +88,14 @@ function montarHtmlSemanal(p: PayloadEmail): string {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  const usuarioId = await exigirUsuarioAutenticado(req);
+  if (!usuarioId) {
+    return new Response(JSON.stringify({ error: 'Não autorizado' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
 
   try {
     const resendKey = Deno.env.get('RESEND_API_KEY');

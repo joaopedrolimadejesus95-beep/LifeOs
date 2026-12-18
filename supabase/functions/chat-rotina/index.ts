@@ -3,6 +3,7 @@
 // Segredo necessário: supabase secrets set GEMINI_API_KEY=sua-chave
 
 import { GoogleGenAI, Type } from 'npm:@google/genai@^1.0.0';
+import { exigirUsuarioAutenticado } from '../_shared/auth.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -147,6 +148,14 @@ const ferramentas = [
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  const usuarioId = await exigirUsuarioAutenticado(req);
+  if (!usuarioId) {
+    return new Response(JSON.stringify({ error: 'Não autorizado' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
 
   try {
     const apiKey = Deno.env.get('GEMINI_API_KEY');

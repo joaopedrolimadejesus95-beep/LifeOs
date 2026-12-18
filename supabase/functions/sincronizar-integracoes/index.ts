@@ -2,6 +2,8 @@
 // Deploy: supabase functions deploy sincronizar-integracoes
 // Sincroniza Moodle (.ics ou REST), Google Classroom e Google Calendar.
 
+import { exigirUsuarioAutenticado } from '../_shared/auth.ts';
+
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -81,6 +83,14 @@ async function buscarGoogleCalendarHoje(accessToken: string): Promise<{ inicio: 
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  const usuarioId = await exigirUsuarioAutenticado(req);
+  if (!usuarioId) {
+    return new Response(JSON.stringify({ error: 'Não autorizado' }), {
+      status: 401,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
 
   try {
     const { moodleUrl, moodleToken, googleAccessToken } = await req.json();
