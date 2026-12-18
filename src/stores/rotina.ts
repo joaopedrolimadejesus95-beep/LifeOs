@@ -13,7 +13,7 @@ import {
 import { gerarEventosParaBloco, type EventoXpLocal } from '@/lib/evolucao';
 import type { EventoIcal } from '@/lib/ical';
 import { SPOTIFY_PADRAO, type ConfigSpotify, type PlaylistGerada } from '@/lib/spotify';
-import { carregarRotinaNuvem, sincronizarRotinaNuvem } from '@/lib/syncSupabase';
+import { agendarSincronizacaoNuvem, carregarRotinaNuvem } from '@/lib/syncSupabase';
 import type {
   Bloco,
   Dia,
@@ -223,13 +223,23 @@ export const useRotina = create<EstadoRotina>((set, get) => {
         patch.treinos !== undefined ||
         patch.materias !== undefined ||
         patch.entregas !== undefined ||
-        patch.integracoes !== undefined
+        patch.integracoes !== undefined ||
+        patch.preferencias !== undefined ||
+        patch.diaAtual !== undefined ||
+        patch.eventosXp !== undefined ||
+        patch.playlistsGeradas !== undefined
       ) {
-        void sincronizarRotinaNuvem({
+        agendarSincronizacaoNuvem({
           janelas: proximo.janelas,
           treinos: proximo.treinos,
           materias: proximo.materias,
           entregas: proximo.entregas,
+          preferencias: proximo.preferencias,
+          eventosXp: proximo.eventosXp,
+          diaAtual: proximo.diaAtual,
+          moodleIcalUrl: proximo.integracoes.moodleIcalUrl,
+          spotify: proximo.integracoes.spotify,
+          playlistsGeradas: proximo.playlistsGeradas ?? [],
           emailResumo: proximo.integracoes.emailResumo,
         });
       }
@@ -266,22 +276,52 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       const nuvem = await carregarRotinaNuvem();
       if (nuvem) {
         set((atual) => {
+          const eventosMescladosMap = new Map<string, EventoXpLocal>();
+          for (const ev of atual.eventosXp ?? []) eventosMescladosMap.set(ev.id, ev);
+          for (const ev of nuvem.eventosXp ?? []) eventosMescladosMap.set(ev.id, ev);
+
+          const playlistsMap = new Map<string, PlaylistGerada>();
+          for (const pl of nuvem.playlistsGeradas ?? []) playlistsMap.set(pl.id, pl);
+          for (const pl of atual.playlistsGeradas ?? []) playlistsMap.set(pl.id, pl);
+
+          const concluirLocal = (atual.diaAtual?.blocos ?? []).filter(
+            (b) => b.status === 'concluido'
+          ).length;
+          const concluirNuvem = (nuvem.diaAtual?.blocos ?? []).filter(
+            (b) => b.status === 'concluido'
+          ).length;
+
           const mesclado: DadosPersistidos = {
             ...extrairDados(atual),
             janelas: nuvem.janelas.length > 0 ? nuvem.janelas : atual.janelas,
             treinos: nuvem.treinos.length > 0 ? nuvem.treinos : atual.treinos,
             materias: nuvem.materias.length > 0 ? nuvem.materias : atual.materias,
             entregas: nuvem.entregas.length > 0 ? nuvem.entregas : atual.entregas,
-            preferencias: nuvem.preferencias.length > 0 ? nuvem.preferencias : atual.preferencias,
-            integracoes: nuvem.emailResumo
-              ? {
-                  ...atual.integracoes,
-                  emailResumo: { ...atual.integracoes.emailResumo, ...nuvem.emailResumo },
-                }
-              : atual.integracoes,
+            preferencias: Array.from(
+              new Set([...(nuvem.preferencias ?? []), ...(atual.preferencias ?? [])])
+            ),
+            eventosXp: Array.from(eventosMescladosMap.values()),
+            playlistsGeradas: Array.from(playlistsMap.values()).slice(0, 20),
+            integracoes: {
+              ...atual.integracoes,
+              moodleIcalUrl: nuvem.moodleIcalUrl ?? atual.integracoes.moodleIcalUrl,
+              spotify: nuvem.spotify
+                ? { ...atual.integracoes.spotify, ...nuvem.spotify }
+                : atual.integracoes.spotify,
+              emailResumo: nuvem.emailResumo
+                ? { ...atual.integracoes.emailResumo, ...nuvem.emailResumo }
+                : atual.integracoes.emailResumo,
+            },
           };
-          void persistir(atual.usuarioIdAtivo, mesclado);
-          return { ...mesclado, diaAtual: construirDiaHoje(mesclado) };
+
+          const diaFinal =
+            nuvem.diaAtual && nuvem.diaAtual.data === hoje && concluirNuvem >= concluirLocal
+              ? nuvem.diaAtual
+              : construirDiaHoje(mesclado);
+
+          const estadoFinal = { ...mesclado, diaAtual: diaFinal };
+          void persistir(atual.usuarioIdAtivo, estadoFinal);
+          return estadoFinal;
         });
       }
     },
