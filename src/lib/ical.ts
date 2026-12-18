@@ -79,10 +79,41 @@ export function parsearIcal(conteudo: string): EventoIcal[] {
   return eventos;
 }
 
+const MAX_ICAL_CHARS = 2_000_000; // ~2 MB
+
+export function validarUrlIcalSegura(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error('Link inválido.');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Use um link seguro começando com https://.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.startsWith('169.254.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    throw new Error('Endereço de rede local não permitido.');
+  }
+  return parsed.toString();
+}
+
 export async function importarIcalPorUrl(url: string): Promise<EventoIcal[]> {
-  const res = await fetch(url.trim());
+  const urlSegura = validarUrlIcalSegura(url);
+  const res = await fetch(urlSegura, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`Não foi possível acessar o calendário (código ${res.status}).`);
   const texto = await res.text();
+  if (texto.length > MAX_ICAL_CHARS) {
+    throw new Error('Arquivo de calendário muito grande (limite de 2 MB).');
+  }
   if (!texto.includes('BEGIN:VCALENDAR')) {
     throw new Error('O endereço informado não retornou um calendário .ics válido.');
   }

@@ -28,11 +28,10 @@ type ControleTentativas = {
 const CHAVE_USUARIOS = 'lifeos_db_usuarios_v1';
 const CHAVE_SESSAO_ATUAL = 'lifeos_db_sessao_v1';
 const CHAVE_CODIGOS = 'lifeos_db_codigos_v2';
+const CHAVE_BLOQUEIOS = 'lifeos_db_bloqueios_v1';
 const MAX_TENTATIVAS_CODIGO = 5;
 const MAX_TENTATIVAS_SENHA = 5;
 const BLOQUEIO_MS = 60 * 1000;
-
-const tentativasLogin = new Map<string, ControleTentativas>();
 
 async function lerBruto(chave: string): Promise<string | null> {
   try {
@@ -82,6 +81,20 @@ async function hashCodigo(email: string, codigo: string): Promise<string> {
     Crypto.CryptoDigestAlgorithm.SHA256,
     `lifeos_code:${email}:${codigo}`
   );
+}
+
+async function lerBloqueios(): Promise<Record<string, ControleTentativas>> {
+  const bruto = await lerBruto(CHAVE_BLOQUEIOS);
+  if (!bruto) return {};
+  try {
+    return JSON.parse(bruto) as Record<string, ControleTentativas>;
+  } catch {
+    return {};
+  }
+}
+
+async function salvarBloqueios(mapa: Record<string, ControleTentativas>) {
+  await gravarBruto(CHAVE_BLOQUEIOS, JSON.stringify(mapa));
 }
 
 export async function listarUsuariosLocais(): Promise<UsuarioLocal[]> {
@@ -159,34 +172,40 @@ export async function entrarUsuarioLocal(params: {
 }): Promise<UsuarioLocal> {
   const email = params.email.trim().toLowerCase();
   const agora = Date.now();
-  const controle = tentativasLogin.get(email);
+  const bloqueios = await lerBloqueios();
+  const controle = bloqueios[email];
   if (controle && controle.bloqueadoAte > agora) {
     throw new Error('Muitas tentativas seguidas. Aguarde 1 minuto e tente novamente.');
   }
 
   const usuarios = await listarUsuariosLocais();
   const usuario = usuarios.find((u) => u.email === email);
-  if (!usuario) throw new Error('Conta não encontrada. Crie uma conta ou entre com Google.');
-  if (usuario.provedor === 'google') {
-    throw new Error('Esta conta foi criada com Google. Use o botão "Continuar com Google".');
-  }
 
-  const hash = await hashSenha(params.senha, usuario.salt ?? 'lifeos_salt_v1');
-  if (usuario.senhaHash !== hash) {
-    const prox = (controle?.tentativas ?? 0) + 1;
-    tentativasLogin.set(email, {
+  const registrarFalha = async () => {
+    const prox = (controle && controle.bloqueadoAte <= agora ? controle.tentativas : 0) + 1;
+    bloqueios[email] = {
       tentativas: prox,
       bloqueadoAte: prox >= MAX_TENTATIVAS_SENHA ? agora + BLOQUEIO_MS : 0,
-    });
+    };
+    await salvarBloqueios(bloqueios);
     if (prox >= MAX_TENTATIVAS_SENHA) {
-      throw new Error('Muitas tentativas incorretas. Conta bloqueada por 1 minuto.');
+      throw new Error('Muitas tentativas incorretas. Aguarde 1 minuto e tente novamente.');
     }
-    throw new Error('Senha incorreta.');
+    throw new Error('E-mail ou senha inválidos.');
+  };
+
+  // Sempre executa o hash para evitar enumeração por tempo ou mensagem diferente
+  const hash = await hashSenha(params.senha, usuario?.salt ?? 'lifeos_salt_v1');
+  if (!usuario || usuario.provedor === 'google' || usuario.senhaHash !== hash) {
+    await registrarFalha();
   }
 
-  tentativasLogin.delete(email);
-  await definirSessaoLocal(usuario.id);
-  return usuario;
+  if (controle) {
+    delete bloqueios[email];
+    await salvarBloqueios(bloqueios);
+  }
+  await definirSessaoLocal(usuario!.id);
+  return usuario!;
 }
 
 export async function entrarComGoogleDemo(params: {
@@ -200,7 +219,6 @@ export async function entrarComGoogleDemo(params: {
   const usuarios = await listarUsuariosLocais();
   const existente = usuarios.find((u) => u.email === email);
   if (existente) {
-    // Impede tomada de conta: e-mail cadastrado com senha não pode ser aberto pelo Google Demo
     if (existente.provedor !== 'google') {
       throw new Error('Este e-mail já está cadastrado com senha. Entre com e-mail e senha.');
     }
@@ -222,16 +240,20 @@ export async function entrarComGoogleDemo(params: {
   return novo;
 }
 
-/** Gera código de 6 dígitos com CSPRNG e salva apenas seu hash SHA-256 */
+/** Gera código de 6 dígitos com CSPRNG para validação de cadastro por e-mail */
 export async function gerarCodigoEmail(emailBruto: string): Promise<string> {
   const email = emailBruto.trim().toLowerCase();
   if (!email.includes('@') || !email.includes('.')) {
     throw new Error('Informe um e-mail válido.');
   }
 
+  const usuarios = await listarUsuariosLocais();
+  if (usuarios.some((u) => u.email === email)) {
+    throw new Error('Já existe uma conta com este e-mail.');
+  }
+
   const bytes = Crypto.getRandomBytes(4);
-  const num =
-    ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+  const num = ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
   const codigo = String(100000 + (num % 900000));
 
   const bruto = await lerBruto(CHAVE_CODIGOS);
@@ -285,38 +307,4 @@ export async function validarCodigoEmail(emailBruto: string, codigoDigitado: str
     CHAVE_CODIGOS,
     JSON.stringify(lista.filter((c) => c.email !== email))
   );
-}
-
-export async function entrarOuCriarPorCodigoEmail(params: {
-  email: string;
-  codigo: string;
-  nome?: string;
-}): Promise<UsuarioLocal> {
-  await validarCodigoEmail(params.email, params.codigo);
-  const email = params.email.trim().toLowerCase();
-  const usuarios = await listarUsuariosLocais();
-  const existente = usuarios.find((u) => u.email === email);
-
-  if (existente) {
-    const atualizado = existente.emailVerificado
-      ? existente
-      : { ...existente, emailVerificado: true };
-    if (!existente.emailVerificado) {
-      await salvarUsuariosLocais(usuarios.map((u) => (u.id === existente.id ? atualizado : u)));
-    }
-    await definirSessaoLocal(atualizado.id);
-    return atualizado;
-  }
-
-  const novo: UsuarioLocal = {
-    id: `usr_${Date.now().toString(36)}_${bytesParaHex(Crypto.getRandomBytes(3))}`,
-    nome: params.nome?.trim() || email.split('@')[0],
-    email,
-    provedor: 'email',
-    emailVerificado: true,
-    criadoEm: new Date().toISOString(),
-  };
-  await salvarUsuariosLocais([...usuarios, novo]);
-  await definirSessaoLocal(novo.id);
-  return novo;
 }

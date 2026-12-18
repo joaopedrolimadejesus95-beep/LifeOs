@@ -7,7 +7,6 @@ import {
   cadastrarUsuarioLocal,
   definirSessaoLocal,
   entrarComGoogleDemo,
-  entrarOuCriarPorCodigoEmail,
   entrarUsuarioLocal,
   gerarCodigoEmail,
   listarUsuariosLocais,
@@ -36,7 +35,6 @@ type EstadoAuth = {
     senha: string;
     codigo: string;
   }) => Promise<boolean>;
-  entrarComCodigoEmail: (params: { email: string; codigo: string }) => Promise<boolean>;
   entrarComGoogle: (demo?: { nome: string; email: string }) => Promise<boolean>;
   entrarModoDemo: () => Promise<void>;
   sair: () => Promise<void>;
@@ -118,6 +116,7 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
           set({ sessao: data.session, usuarioAtual: usuarioDeSessao(data.session), modoDemo: false });
           return true;
         }
+        throw new Error('Confirme seu e-mail pelo link enviado antes de entrar.');
       }
 
       const usuario = await cadastrarUsuarioLocal({ nome, email, senha });
@@ -143,6 +142,7 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
           set({ sessao: data.session, usuarioAtual: usuarioDeSessao(data.session), modoDemo: false });
           return true;
         }
+        throw new Error('Não foi possível iniciar a sessão.');
       }
 
       const usuario = await entrarUsuarioLocal({ email, senha });
@@ -180,19 +180,6 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
     try {
       await validarCodigoEmail(email, codigo);
       return await get().cadastrarComEmail(nome, email, senha);
-    } catch (e) {
-      set({ erro: e instanceof Error ? e.message : 'Código inválido.' });
-      return false;
-    }
-  },
-
-  entrarComCodigoEmail: async ({ email, codigo }) => {
-    set({ erro: null });
-    try {
-      const usuario = await entrarOuCriarPorCodigoEmail({ email, codigo });
-      const contasSalvas = await listarUsuariosLocais();
-      set({ usuarioAtual: usuario, contasSalvas, modoDemo: false });
-      return true;
     } catch (e) {
       set({ erro: e instanceof Error ? e.message : 'Código inválido.' });
       return false;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { importarIcalPorUrl, parsearIcal } from '@/lib/ical';
+import { importarIcalPorUrl, parsearIcal, validarUrlIcalSegura } from '@/lib/ical';
 
 describe('ical.ts', () => {
   it('faz parse de eventos válidos incluindo linhas dobradas e parâmetros', () => {
@@ -86,6 +86,21 @@ describe('ical.ts', () => {
       await assert.rejects(
         () => importarIcalPorUrl('https://exemplo.com/html'),
         /não retornou um calendário \.ics válido/
+      );
+
+      assert.throws(() => validarUrlIcalSegura('http://moodle.edu/cal.ics'), /https:\/\//);
+      assert.throws(() => validarUrlIcalSegura('https://localhost/cal.ics'), /não permitido/);
+      assert.throws(() => validarUrlIcalSegura('https://169.254.169.254/meta'), /não permitido/);
+
+      globalThis.fetch = (async () =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => 'A'.repeat(2_000_005),
+        }) as Response) as typeof fetch;
+      await assert.rejects(
+        () => importarIcalPorUrl('https://exemplo.com/gigante.ics'),
+        /muito grande/
       );
     } finally {
       globalThis.fetch = fetchOriginal;

@@ -5,7 +5,6 @@ import {
   cadastrarUsuarioLocal,
   definirSessaoLocal,
   entrarComGoogleDemo,
-  entrarOuCriarPorCodigoEmail,
   entrarUsuarioLocal,
   gerarCodigoEmail,
   listarUsuariosLocais,
@@ -35,7 +34,7 @@ describe('bancoLocal.ts', () => {
 
     await assert.rejects(
       () => entrarUsuarioLocal({ email: 'joao@exemplo.com', senha: 'errada' }),
-      /Senha incorreta/
+      /E-mail ou senha inválidos/
     );
 
     await definirSessaoLocal(null);
@@ -56,29 +55,35 @@ describe('bancoLocal.ts', () => {
     assert.equal(todos.filter((u) => u.email === 'joao@gmail.com').length, 1);
   });
 
-  it('gera, valida código de 6 dígitos e faz login sem senha por e-mail', async () => {
-    const codigo = await gerarCodigoEmail('codigo@lifeos.app');
+  it('gera, valida código de 6 dígitos para cadastro e impede reuso ou e-mail já existente', async () => {
+    const codigo = await gerarCodigoEmail('novo@lifeos.app');
     assert.match(codigo, /^\d{6}$/);
 
     await assert.rejects(
-      () => validarCodigoEmail('codigo@lifeos.app', '000000'),
+      () => validarCodigoEmail('novo@lifeos.app', '000000'),
       /Código incorreto/
     );
 
-    const usuario = await entrarOuCriarPorCodigoEmail({
-      email: 'codigo@lifeos.app',
-      codigo,
+    await validarCodigoEmail('novo@lifeos.app', codigo);
+    const criado = await cadastrarUsuarioLocal({
+      nome: 'Novo Usuário',
+      email: 'novo@lifeos.app',
+      senha: 'minha-senha',
     });
-    assert.equal(usuario.email, 'codigo@lifeos.app');
-    assert.equal(usuario.emailVerificado, true);
+    assert.equal(criado.emailVerificado, true);
 
     await assert.rejects(
-      () => validarCodigoEmail('codigo@lifeos.app', codigo),
+      () => gerarCodigoEmail('novo@lifeos.app'),
+      /Já existe uma conta/
+    );
+
+    await assert.rejects(
+      () => validarCodigoEmail('novo@lifeos.app', codigo),
       /Nenhum código ativo/
     );
   });
 
-  it('bloqueia tomada de conta pelo Google Demo e limita tentativas de código e senha', async () => {
+  it('bloqueia tomada de conta, enumeração e persiste bloqueio após 5 senhas erradas', async () => {
     const conta = await cadastrarUsuarioLocal({
       nome: 'Vitima',
       email: 'vitima@lifeos.app',
@@ -86,15 +91,19 @@ describe('bancoLocal.ts', () => {
     });
     assert.ok(conta.salt && conta.salt.length === 32);
 
-    // Google Demo não pode invadir conta cadastrada com senha
     await assert.rejects(
       () => entrarComGoogleDemo({ nome: 'Atacante', email: 'vitima@lifeos.app' }),
       /já está cadastrado com senha/
     );
 
+    // Mensagem idêntica para e-mail inexistente (anti-enumeração)
+    await assert.rejects(
+      () => entrarUsuarioLocal({ email: 'naoexiste@lifeos.app', senha: '1234' }),
+      /E-mail ou senha inválidos/
+    );
+
     // Bloqueia após 5 tentativas erradas no código de 6 dígitos
     const cod = await gerarCodigoEmail('brute@lifeos.app');
-    assert.match(cod, /^\d{6}$/);
     for (let i = 0; i < 4; i++) {
       await assert.rejects(() => validarCodigoEmail('brute@lifeos.app', '000001'), /Código incorreto/);
     }
@@ -107,16 +116,20 @@ describe('bancoLocal.ts', () => {
       /Nenhum código ativo/
     );
 
-    // Bloqueia após 5 senhas erradas
+    // Bloqueia após 5 senhas erradas (persistido em storage)
     for (let i = 0; i < 4; i++) {
       await assert.rejects(
         () => entrarUsuarioLocal({ email: 'vitima@lifeos.app', senha: 'errada' }),
-        /Senha incorreta/
+        /E-mail ou senha inválidos/
       );
     }
     await assert.rejects(
       () => entrarUsuarioLocal({ email: 'vitima@lifeos.app', senha: 'errada' }),
-      /bloqueada por 1 minuto/
+      /Muitas tentativas incorretas/
+    );
+    await assert.rejects(
+      () => entrarUsuarioLocal({ email: 'vitima@lifeos.app', senha: 'minha-senha-segura' }),
+      /Aguarde 1 minuto/
     );
   });
 });
