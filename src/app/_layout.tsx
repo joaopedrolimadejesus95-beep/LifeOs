@@ -3,18 +3,21 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 
+import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useAuth, useLogado } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
 import { usePreferenciaTema } from '@/stores/tema';
 
-SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const queryClient = new QueryClient();
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  const tema = Colors[colorScheme];
   const carregarTema = usePreferenciaTema((s) => s.carregar);
   const iniciar = useAuth((s) => s.iniciar);
   const carregando = useAuth((s) => s.carregando);
@@ -31,10 +34,29 @@ export default function RootLayout() {
   }, [carregarRotina, usuarioId]);
 
   useEffect(() => {
-    if (!carregando) SplashScreen.hideAsync();
+    if (!carregando) {
+      void SplashScreen.hideAsync().catch(() => {});
+      return;
+    }
+    const timer = setTimeout(() => {
+      void SplashScreen.hideAsync().catch(() => {});
+    }, 3500);
+    return () => clearTimeout(timer);
   }, [carregando]);
 
-  if (carregando) return null;
+  if (carregando) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: tema.background,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
+        <ActivityIndicator size="large" color={tema.accentText} />
+      </View>
+    );
+  }
 
   return (
     <QueryClientProvider client={queryClient}>

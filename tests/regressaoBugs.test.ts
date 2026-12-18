@@ -5,6 +5,7 @@ import {
   cadastrarUsuarioLocal,
   entrarUsuarioLocal,
 } from '@/lib/bancoLocal';
+import { iniciarListenerSupabaseAuth, type ResultadoBootstrap } from '@/lib/bootstrapAuth';
 import { calcularSequencia, type EventoXpLocal } from '@/lib/evolucao';
 import { normalizarAcaoGemini } from '@/lib/geminiChat';
 import { parsearIcal, validarUrlIcalSegura } from '@/lib/ical';
@@ -233,5 +234,43 @@ describe('Regressão dos bugs corrigidos', () => {
       // Após o bloqueio expirar, 1 erro apenas volta para "inválidos" em vez de re-bloquear imediatamente
       await assert.rejects(() => entrarUsuarioLocal({ email, senha: 'errada' }), /E-mail ou senha inválidos/);
     }
+  });
+
+  it('bootstrapAuth: resolve INITIAL_SESSION nulo e timeout sem travar carregamento', async () => {
+    const eventos: ResultadoBootstrap[] = [];
+    let cbRegistrado: ((evento: string, sessao: null) => void) | null = null;
+
+    const cancelar1 = iniciarListenerSupabaseAuth({
+      auth: {
+        onAuthStateChange: (cb) => {
+          cbRegistrado = cb as (evento: string, sessao: null) => void;
+          queueMicrotask(() => cb('INITIAL_SESSION', null));
+          return { data: { subscription: { unsubscribe: () => {} } } };
+        },
+        getSession: async () => ({ data: { session: null } }),
+      },
+      aoResolver: (res) => eventos.push(res),
+      timeoutMs: 50,
+    });
+
+    await new Promise((r) => setTimeout(r, 20));
+    cancelar1();
+    assert.ok(cbRegistrado !== null);
+    assert.deepEqual(eventos, [{ tipo: 'sem_sessao' }]);
+
+    // Caso getSession nunca resolva (offline/storage preso), timeout garante destravar
+    const eventosTimeout: ResultadoBootstrap[] = [];
+    const cancelar2 = iniciarListenerSupabaseAuth({
+      auth: {
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+        getSession: () => new Promise(() => {}),
+      },
+      aoResolver: (res) => eventosTimeout.push(res),
+      timeoutMs: 30,
+    });
+
+    await new Promise((r) => setTimeout(r, 60));
+    cancelar2();
+    assert.deepEqual(eventosTimeout, [{ tipo: 'sem_sessao' }]);
   });
 });

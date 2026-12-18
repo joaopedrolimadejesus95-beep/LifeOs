@@ -335,8 +335,11 @@ export const useRotina = create<EstadoRotina>((set, get) => {
         return;
       }
 
-      // Tenta mesclar dados da nuvem em segundo plano se logado no Supabase
-      const nuvem = await carregarRotinaNuvem();
+      // Tenta mesclar dados da nuvem em segundo plano se logado no Supabase (com timeout offline)
+      const nuvem = await Promise.race([
+        carregarRotinaNuvem().catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000)),
+      ]);
       if (seq !== carregamentoSeq || get().usuarioIdAtivo !== usuarioId) return;
 
       if (nuvem) {

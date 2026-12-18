@@ -18,6 +18,7 @@ import {
   type PatchPerfil,
   type UsuarioLocal,
 } from '@/lib/bancoLocal';
+import { iniciarListenerSupabaseAuth } from '@/lib/bootstrapAuth';
 import { validarFotoPerfil } from '@/lib/fotoPerfil';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
 import { cancelarSincronizacaoNuvem } from '@/lib/syncSupabase';
@@ -86,79 +87,70 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
   iniciar: () => {
     void listarUsuariosLocais().then((contasSalvas) => set({ contasSalvas }));
 
+    const lerSessaoLocalComTimeout = (): Promise<UsuarioLocal | null> =>
+      Promise.race([
+        obterSessaoLocal().catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      ]);
+
     if (!supabaseConfigurado) {
-      void obterSessaoLocal()
-        .then((usuarioAtual) =>
-          set({
-            usuarioAtual,
-            modoDemo: usuarioAtual?.id === 'convidado',
-            carregando: false,
-          })
-        )
-        .catch(() =>
-          set({
-            usuarioAtual: null,
-            modoDemo: false,
-            carregando: false,
-          })
-        );
-      return () => {};
+      let ativoLocal = true;
+      const timerLocal = setTimeout(() => {
+        if (ativoLocal) set({ usuarioAtual: null, modoDemo: false, carregando: false });
+      }, 2000);
+
+      void lerSessaoLocalComTimeout().then((usuarioAtual) => {
+        if (!ativoLocal) return;
+        clearTimeout(timerLocal);
+        set({
+          usuarioAtual,
+          modoDemo: usuarioAtual?.id === 'convidado',
+          carregando: false,
+        });
+      });
+      return () => {
+        ativoLocal = false;
+        clearTimeout(timerLocal);
+      };
     }
 
     let ativo = true;
-    let eventoAuthRecebido = false;
+    let sessaoSupabaseRecebida = false;
 
-    const { data } = supabase.auth.onAuthStateChange((evento, sessao) => {
-      if (!ativo) return;
-      eventoAuthRecebido = true;
-      if (sessao) {
-        set({
-          sessao,
-          usuarioAtual: usuarioDeSessao(sessao),
-          modoDemo: false,
-          carregando: false,
-        });
-      } else if (evento === 'SIGNED_OUT') {
-        set({ sessao: null, usuarioAtual: null, modoDemo: false, carregando: false });
-      }
-    });
-
-    supabase.auth
-      .getSession()
-      .then(async ({ data: res }) => {
-        if (!ativo || eventoAuthRecebido) return;
-        if (res.session) {
+    const cancelarListener = iniciarListenerSupabaseAuth({
+      auth: supabase.auth,
+      aoResolver: (res) => {
+        if (!ativo) return;
+        if (res.tipo === 'supabase') {
+          sessaoSupabaseRecebida = true;
           set({
-            sessao: res.session,
-            usuarioAtual: usuarioDeSessao(res.session),
+            sessao: res.sessao,
+            usuarioAtual: usuarioDeSessao(res.sessao),
+            modoDemo: false,
             carregando: false,
           });
-        } else {
-          const local = await obterSessaoLocal();
-          if (!ativo || eventoAuthRecebido) return;
+          return;
+        }
+        if (res.tipo === 'saiu') {
+          sessaoSupabaseRecebida = false;
+          set({ sessao: null, usuarioAtual: null, modoDemo: false, carregando: false });
+          return;
+        }
+        void lerSessaoLocalComTimeout().then((local) => {
+          if (!ativo || sessaoSupabaseRecebida) return;
           set({
             sessao: null,
             usuarioAtual: local,
             modoDemo: local?.id === 'convidado',
             carregando: false,
           });
-        }
-      })
-      .catch(async () => {
-        if (!ativo || eventoAuthRecebido) return;
-        const local = await obterSessaoLocal().catch(() => null);
-        if (!ativo) return;
-        set({
-          sessao: null,
-          usuarioAtual: local,
-          modoDemo: local?.id === 'convidado',
-          carregando: false,
         });
-      });
+      },
+    });
 
     return () => {
       ativo = false;
-      data.subscription.unsubscribe();
+      cancelarListener();
     };
   },
 
