@@ -6,9 +6,9 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef } from 'react-native-view-shot';
 
-import { Botao } from '@/components/cartao';
+import { Botao, SegmentedControl, StatusBanner } from '@/components/cartao';
 import { ThemedText } from '@/components/themed-text';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   gerarDadosRetrospectiva,
@@ -234,6 +234,12 @@ async function compartilharOuBaixarWeb(
   return 'downloaded';
 }
 
+const PERIODOS: readonly { id: PeriodoRetrospectiva; rotulo: string }[] = [
+  { id: 'semana', rotulo: '7 dias' },
+  { id: 'mes', rotulo: '30 dias' },
+  { id: 'tudo', rotulo: 'Tudo' },
+];
+
 export default function RetrospectivaScreen() {
   const tema = useTheme();
   const eventosXp = useRotina((s) => s.eventosXp ?? []);
@@ -244,7 +250,7 @@ export default function RetrospectivaScreen() {
   const [estiloId, setEstiloId] = useState<EstiloWrapped['id']>('wrapped');
   const [telaCheia, setTelaCheia] = useState(false);
   const [simularCheio, setSimularCheio] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<{ tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
   const [exportando, setExportando] = useState(false);
 
   const cardRef = useRef<ComponentRef<typeof View>>(null);
@@ -262,18 +268,23 @@ export default function RetrospectivaScreen() {
     try {
       if (Platform.OS === 'web') {
         const modoWeb = await compartilharOuBaixarWeb(dados, estilo, nomeUsuario);
-        setStatus(
-          modoWeb === 'shared'
-            ? '✓ Imagem compartilhada!'
-            : '✓ Imagem 1080×1920 baixada! É só postar nos Stories ou Status.'
-        );
+        setStatus({
+          tipo: 'sucesso',
+          texto:
+            modoWeb === 'shared'
+              ? 'Imagem compartilhada!'
+              : 'Imagem 1080×1920 baixada! É só postar nos Stories ou Status.',
+        });
         return;
       }
 
       const uri = await captureRef(cardRef, { format: 'png', quality: 1 });
       const podeCompartilhar = await Sharing.isAvailableAsync();
       if (!podeCompartilhar) {
-        setStatus('Compartilhamento indisponível neste aparelho. Use o modo tela cheia para print.');
+        setStatus({
+          tipo: 'erro',
+          texto: 'Compartilhamento indisponível neste aparelho. Use o modo tela cheia para print.',
+        });
         return;
       }
       await Sharing.shareAsync(uri, {
@@ -281,7 +292,10 @@ export default function RetrospectivaScreen() {
         dialogTitle: 'Compartilhar no WhatsApp, Instagram Stories...',
       });
     } catch {
-      setStatus('Não foi possível gerar a imagem. Toque em "Tela cheia" para tirar print.');
+      setStatus({
+        tipo: 'erro',
+        texto: 'Não foi possível gerar a imagem. Toque em "Tela cheia" para tirar print.',
+      });
     } finally {
       setExportando(false);
     }
@@ -289,24 +303,39 @@ export default function RetrospectivaScreen() {
 
   const compartilharWhatsAppTexto = async () => {
     const mensagem = [
-      `✨ *LifeOs · ${dados.rotuloPeriodo}*`,
-      `⏱️ *${dados.tempoFormatado}* dedicados em mim (${dados.diasAtivos} dias ativos)`,
-      `📚 ${dados.estudosFeitos} estudos · 💪 ${dados.treinosFeitos} treinos`,
-      `🎧 Vibe: *${dados.vibeTitulo}* · Destaque: *${dados.destaquePrincipal}*`,
+      `*LifeOs · ${dados.rotuloPeriodo}*`,
+      `${dados.tempoFormatado} dedicados em mim (${dados.diasAtivos} dias ativos)`,
+      `${dados.estudosFeitos} estudos · ${dados.treinosFeitos} treinos`,
+      `Vibe: *${dados.vibeTitulo}* · Destaque: *${dados.destaquePrincipal}*`,
       `_${dados.fraseDestaque}_`,
     ].join('\n');
-    await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(mensagem)}`);
+    const url = `https://wa.me/?text=${encodeURIComponent(mensagem)}`;
+    try {
+      const pode = await Linking.canOpenURL(url);
+      if (pode) await Linking.openURL(url);
+      else setStatus({ tipo: 'erro', texto: 'WhatsApp não disponível para abrir este link.' });
+    } catch {
+      setStatus({ tipo: 'erro', texto: 'Não foi possível abrir o WhatsApp.' });
+    }
   };
 
   return (
-    <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]}>
+    <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]} edges={['top', 'bottom']}>
       {!telaCheia ? (
         <View style={styles.topoControles}>
-          <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Fechar retrospectiva"
+            onPress={() => router.back()}
+            style={styles.btnTopo}>
             <Ionicons name="close" size={24} color={tema.textSecondary} />
           </Pressable>
           <ThemedText type="smallBold">Seu Resumo</ThemedText>
-          <Pressable onPress={() => setTelaCheia(true)} hitSlop={8}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Abrir em tela cheia"
+            onPress={() => setTelaCheia(true)}
+            style={styles.btnTopo}>
             <Ionicons name="expand-outline" size={22} color={tema.text} />
           </Pressable>
         </View>
@@ -317,36 +346,7 @@ export default function RetrospectivaScreen() {
         showsVerticalScrollIndicator={false}>
         {!telaCheia ? (
           <View style={styles.filtros}>
-            <View
-              style={[
-                styles.segmentos,
-                { backgroundColor: tema.backgroundElement, borderColor: tema.border },
-              ]}>
-              {(
-                [
-                  { id: 'semana', rotulo: '7 dias' },
-                  { id: 'mes', rotulo: '30 dias' },
-                  { id: 'tudo', rotulo: 'Tudo' },
-                ] as const
-              ).map((op) => {
-                const ativo = periodo === op.id;
-                return (
-                  <Pressable
-                    key={op.id}
-                    onPress={() => setPeriodo(op.id)}
-                    style={[styles.segItem, ativo && { backgroundColor: tema.accentSoft }]}>
-                    <ThemedText
-                      style={{
-                        fontSize: 13,
-                        color: ativo ? tema.text : tema.textSecondary,
-                        fontWeight: ativo ? '600' : '500',
-                      }}>
-                      {op.rotulo}
-                    </ThemedText>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedControl opcoes={PERIODOS} valor={periodo} aoMudar={setPeriodo} />
 
             <View style={styles.linhaTemas}>
               {ESTILOS.map((est) => {
@@ -354,6 +354,8 @@ export default function RetrospectivaScreen() {
                 return (
                   <Pressable
                     key={est.id}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: ativo }}
                     onPress={() => setEstiloId(est.id)}
                     style={[
                       styles.pillTema,
@@ -485,11 +487,7 @@ export default function RetrospectivaScreen() {
                 onPress={() => setSimularCheio((v) => !v)}
               />
             ) : null}
-            {status ? (
-              <ThemedText type="small" style={[styles.centro, { color: tema.corpo }]}>
-                {status}
-              </ThemedText>
-            ) : null}
+            {status ? <StatusBanner tipo={status.tipo} mensagem={status.texto} /> : null}
             <Botao
               icone="share-social-outline"
               rotulo={
@@ -558,10 +556,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    paddingVertical: Spacing.one,
     width: '100%',
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
+  },
+  btnTopo: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   scroll: {
     paddingHorizontal: Spacing.three,
@@ -577,22 +581,15 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
   },
   filtros: { gap: Spacing.two },
-  segmentos: {
-    flexDirection: 'row',
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 4,
-    gap: 4,
-  },
-  segItem: { flex: 1, paddingVertical: 7, borderRadius: 9, alignItems: 'center' },
-  linhaTemas: { flexDirection: 'row', justifyContent: 'center', gap: Spacing.two },
+  linhaTemas: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: Spacing.two },
   pillTema: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    minHeight: 40,
     paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 20,
+    paddingHorizontal: 14,
+    borderRadius: Radius.pill,
     borderWidth: 1,
   },
   pontoCor: { width: 10, height: 10, borderRadius: 5 },
@@ -652,7 +649,7 @@ const styles = StyleSheet.create({
   },
   topNumero: { fontSize: 22, fontWeight: '900', letterSpacing: -0.5, width: 32 },
   topTextoWrap: { flex: 1, gap: 1 },
-  topRotulo: { fontSize: 9, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.8 },
+  topRotulo: { fontSize: 11, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.7 },
   topValor: { fontSize: 15, fontWeight: '800', color: '#F8FAFC' },
   storyResumo: {
     flexDirection: 'row',
@@ -663,7 +660,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   statBox: { gap: 2 },
-  statLabel: { fontSize: 9, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.6 },
+  statLabel: { fontSize: 11, fontWeight: '700', color: '#94A3B8', letterSpacing: 0.5 },
   statVal: { fontSize: 19, fontWeight: '800' },
   storyRodape: { fontSize: 10, color: '#94A3B8', textAlign: 'center' },
   acoes: { gap: Spacing.two },

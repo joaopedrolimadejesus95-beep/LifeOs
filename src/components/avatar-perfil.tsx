@@ -1,7 +1,30 @@
+import { Ionicons } from '@expo/vector-icons';
+import type { ComponentProps } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { useTheme } from '@/hooks/use-theme';
+
+type NomeIcone = ComponentProps<typeof Ionicons>['name'];
+
+const MAPA_LEGACY_EMOJI: Record<string, NomeIcone> = {
+  '🚀': 'rocket-outline',
+  '🔥': 'flame-outline',
+  '📚': 'book-outline',
+  '💪': 'barbell-outline',
+  '🎯': 'compass-outline',
+  '⚡': 'flash-outline',
+  '🌿': 'leaf-outline',
+  '🎧': 'headset-outline',
+};
+
+function resolverIcone(valor?: string | null): NomeIcone | null {
+  const limpo = valor?.trim();
+  if (!limpo) return null;
+  if (MAPA_LEGACY_EMOJI[limpo]) return MAPA_LEGACY_EMOJI[limpo];
+  if (/^[a-z0-9-]+$/i.test(limpo)) return limpo as NomeIcone;
+  return null;
+}
 
 function iniciaisDe(nome?: string | null): string {
   const partes = (nome ?? '')
@@ -26,11 +49,12 @@ export function AvatarPerfil({
 }) {
   const tema = useTheme();
   const corFundo = cor || tema.accent;
-  const texto = emoji?.trim() ? emoji.trim() : iniciaisDe(nome);
-  const fonteSize = emoji?.trim() ? Math.round(tamanho * 0.48) : Math.round(tamanho * 0.36);
+  const icone = resolverIcone(emoji);
+  const fonteSize = Math.round(tamanho * 0.36);
 
   return (
     <View
+      accessibilityLabel={`Avatar de ${nome || 'usuário'}`}
       style={[
         styles.circulo,
         {
@@ -40,15 +64,19 @@ export function AvatarPerfil({
           backgroundColor: corFundo,
         },
       ]}>
-      <ThemedText
-        style={{
-          color: '#FFFFFF',
-          fontSize: fonteSize,
-          lineHeight: fonteSize + 4,
-          fontWeight: '700',
-        }}>
-        {texto}
-      </ThemedText>
+      {icone ? (
+        <Ionicons name={icone} size={Math.round(tamanho * 0.48)} color={tema.onAccent} />
+      ) : (
+        <ThemedText
+          style={{
+            color: tema.onAccent,
+            fontSize: fonteSize,
+            lineHeight: fonteSize + 4,
+            fontWeight: '700',
+          }}>
+          {iniciaisDe(nome)}
+        </ThemedText>
+      )}
     </View>
   );
 }

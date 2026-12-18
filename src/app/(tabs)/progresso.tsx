@@ -1,18 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AvatarPerfil } from '@/components/avatar-perfil';
-import { Botao, Cartao, type NomeIcone } from '@/components/cartao';
+import { Botao, Cartao, EstadoVazio, GrupoLista, type NomeIcone } from '@/components/cartao';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { calcularNivel, calcularSequencia, listarSelos, somarBarras } from '@/lib/evolucao';
 import { dataLocalISO } from '@/lib/motor';
 import { useAuth } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
-import { Pressable } from 'react-native';
 
 function Barra({
   icone,
@@ -35,8 +34,8 @@ function Barra({
           <Ionicons name={icone} size={16} color={cor} />
           <ThemedText type="smallBold">{rotulo}</ThemedText>
         </View>
-        <ThemedText type="small" themeColor="textSecondary">
-          Nv {nivel} · -{paraProximo} XP
+        <ThemedText type="monoTime" themeColor="textSecondary">
+          Nv {nivel} · faltam {paraProximo} XP
         </ThemedText>
       </View>
       <View style={[styles.trilho, { backgroundColor: tema.backgroundSelected }]}>
@@ -53,50 +52,64 @@ function Barra({
 
 export default function ProgressoScreen() {
   const tema = useTheme();
-  const sair = useAuth((s) => s.sair);
   const usuarioAtual = useAuth((s) => s.usuarioAtual);
   const eventosXp = useRotina((s) => s.eventosXp ?? []);
 
   const barras = somarBarras(eventosXp);
   const sequencia = calcularSequencia(eventosXp, dataLocalISO());
   const selos = listarSelos(eventosXp, sequencia);
-  const recentes = [...eventosXp].reverse().slice(0, 4);
+  const recentes = [...eventosXp].reverse().slice(0, 5);
 
   return (
     <Tela
       titulo="Progresso"
       subtitulo={
         usuarioAtual
-          ? `${usuarioAtual.nome} · ${usuarioAtual.objetivo || usuarioAtual.email}`
+          ? `${usuarioAtual.nome} · ${usuarioAtual.objetivo || 'Constância sem culpa'}`
           : 'Constância sem culpa'
       }
       acaoDireita={
-        <Pressable onPress={() => router.push('/perfil')} hitSlop={6}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Abrir meu perfil"
+          onPress={() => router.push('/perfil')}
+          style={styles.btnAvatar}>
           <AvatarPerfil
             nome={usuarioAtual?.nome}
             emoji={usuarioAtual?.avatarEmoji}
             cor={usuarioAtual?.avatarCor}
-            tamanho={36}
+            tamanho={34}
           />
         </Pressable>
       }>
-      <Cartao corBordaLateral={tema.consistencia}>
+      {/* Hero de Sequência + Stories */}
+      <Cartao>
         <View style={styles.linhaSeq}>
           <View style={[styles.circuloSeq, { backgroundColor: tema.backgroundSelected }]}>
-            <Ionicons name="flame" size={24} color={tema.consistencia} />
+            <Ionicons name="flame-outline" size={24} color={tema.consistencia} />
           </View>
           <View style={styles.flex1}>
             <ThemedText style={styles.numeroSeq}>
               {sequencia} {sequencia === 1 ? 'dia' : 'dias'}
             </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
+            <ThemedText type="caption" themeColor="textSecondary">
               Sequência ativa · micro-passos e descanso mantêm
             </ThemedText>
           </View>
         </View>
+        <Botao
+          icone="share-social-outline"
+          rotulo="Retrospectiva para Stories"
+          variante="secundario"
+          onPress={() => router.push('/retrospectiva')}
+        />
       </Cartao>
 
+      {/* Níveis e Barras */}
       <Cartao>
+        <ThemedText type="sectionLabel" themeColor="textSecondary">
+          Pilares da rotina
+        </ThemedText>
         <Barra icone="book-outline" rotulo="Foco" cor={tema.foco} pontos={barras.foco} />
         <Barra icone="barbell-outline" rotulo="Corpo" cor={tema.corpo} pontos={barras.corpo} />
         <Barra
@@ -107,92 +120,121 @@ export default function ProgressoScreen() {
         />
       </Cartao>
 
-      <Cartao corBordaLateral={tema.accent}>
-        <ThemedText type="smallBold">Retrospectiva para Stories</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          Gere seu card 9:16 da semana ou do mês para postar no Instagram.
-        </ThemedText>
-        <Botao
-          icone="share-social-outline"
-          rotulo="Gerar card para Stories"
-          onPress={() => router.push('/retrospectiva')}
-        />
-      </Cartao>
-
-      <Cartao>
-        <ThemedText type="smallBold">Conquistas</ThemedText>
-        <View style={styles.gridSelos}>
-          {selos.map((s) => (
+      {/* Conquistas com ícones vetoriais limpos */}
+      <GrupoLista titulo="Conquistas">
+        {selos.map((s, idx) => (
+          <View
+            key={s.id}
+            style={[
+              styles.seloLinha,
+              idx < selos.length - 1 && { borderBottomWidth: 1, borderBottomColor: tema.border },
+            ]}>
             <View
-              key={s.id}
               style={[
-                styles.seloItem,
+                styles.seloCirculo,
                 {
-                  backgroundColor: s.conquistado ? tema.accentSoft : tema.background,
-                  borderColor: s.conquistado ? tema.accent : tema.border,
-                  opacity: s.conquistado ? 1 : 0.45,
+                  backgroundColor: s.conquistado ? tema.accentSoft : tema.backgroundSelected,
                 },
               ]}>
-              <ThemedText style={styles.seloEmoji}>{s.emoji}</ThemedText>
-              <ThemedText type="smallBold" numberOfLines={1}>
+              <Ionicons
+                name={s.icone}
+                size={18}
+                color={s.conquistado ? tema.accentText : tema.textSecondary}
+              />
+            </View>
+            <View style={styles.flex1}>
+              <ThemedText
+                type="smallBold"
+                style={{ color: s.conquistado ? tema.text : tema.textSecondary }}>
                 {s.titulo}
               </ThemedText>
+              <ThemedText type="caption" themeColor="textSecondary">
+                {s.descricao}
+              </ThemedText>
             </View>
-          ))}
-        </View>
-      </Cartao>
+            <Ionicons
+              name={s.conquistado ? 'checkmark-circle' : 'lock-closed-outline'}
+              size={16}
+              color={s.conquistado ? tema.corpo : tema.textSecondary}
+            />
+          </View>
+        ))}
+      </GrupoLista>
 
-      {recentes.length > 0 ? (
-        <Cartao>
-          <ThemedText type="smallBold">Atividade recente</ThemedText>
-          {recentes.map((ev) => (
-            <View key={ev.id} style={styles.linhaRotulo}>
-              <ThemedText type="small" themeColor="textSecondary" style={styles.flex1}>
+      {/* Atividade recente */}
+      {recentes.length === 0 ? (
+        <EstadoVazio
+          emCartao
+          icone="trending-up-outline"
+          titulo="Nenhuma atividade registrada"
+          texto="Conclua um bloco ou marque um descanso na aba Hoje para acompanhar sua evolução."
+        />
+      ) : (
+        <GrupoLista titulo="Atividade recente">
+          {recentes.map((ev, idx) => (
+            <View
+              key={ev.id}
+              style={[
+                styles.atividadeLinha,
+                idx < recentes.length - 1 && { borderBottomWidth: 1, borderBottomColor: tema.border },
+              ]}>
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1} style={styles.flex1}>
                 {ev.motivo}
               </ThemedText>
-              <ThemedText type="smallBold" style={{ color: tema.corpo }}>
+              <ThemedText type="monoTime" style={{ color: tema.corpo }}>
                 +{ev.pontos} XP
               </ThemedText>
             </View>
           ))}
-        </Cartao>
-      ) : null}
-
-      <Botao
-        icone="log-out-outline"
-        rotulo={usuarioAtual?.provedor === 'demo' ? 'Sair do modo visitante' : 'Sair da conta'}
-        variante="ghost"
-        onPress={sair}
-      />
+        </GrupoLista>
+      )}
     </Tela>
   );
 }
 
 const styles = StyleSheet.create({
-  linhaSeq: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
-  circuloSeq: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  flex1: { flex: 1 },
+  btnAvatar: {
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  numeroSeq: { fontSize: 26, lineHeight: 30, fontWeight: 800 },
-  barra: { gap: 6, marginBottom: Spacing.one },
+  linhaSeq: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  circuloSeq: {
+    width: 46,
+    height: 46,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  numeroSeq: { fontSize: 24, lineHeight: 28, fontWeight: '700', letterSpacing: -0.3 },
+  barra: { gap: 6 },
   linhaRotulo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.two },
   linhaIcone: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  trilho: { height: 8, borderRadius: 4, overflow: 'hidden' },
-  preenchimento: { height: '100%', borderRadius: 4 },
-  gridSelos: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  seloItem: {
+  trilho: { height: 7, borderRadius: Radius.pill, overflow: 'hidden' },
+  preenchimento: { height: '100%', borderRadius: Radius.pill },
+  seloLinha: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: 1,
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.md,
   },
-  seloEmoji: { fontSize: 16, lineHeight: 20 },
-  flex1: { flex: 1 },
+  seloCirculo: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  atividadeLinha: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    minHeight: 46,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
 });

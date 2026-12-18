@@ -73,7 +73,13 @@ export const ROTULO_MODO: Record<ModoDia, string> = {
 };
 
 export const ROTULO_ENERGIA: Record<NivelEnergia, string> = {
-  alta: '🔋 Alta',
-  media: '🟡 Média',
-  baixa: '🪫 Baixa',
+  alta: 'Alta',
+  media: 'Média',
+  baixa: 'Baixa',
+};
+
+export const ICONE_ENERGIA: Record<NivelEnergia, 'flash-outline' | 'partly-sunny-outline' | 'battery-half-outline'> = {
+  alta: 'flash-outline',
+  media: 'partly-sunny-outline',
+  baixa: 'battery-half-outline',
 };

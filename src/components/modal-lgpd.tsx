@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Botao } from '@/components/cartao';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { SECOES_TERMOS_LGPD, VERSAO_TERMOS_LGPD } from '@/lib/lgpd';
 
@@ -22,7 +23,7 @@ export function ModalLgpd({
 
   return (
     <Modal visible={visivel} transparent animationType="fade" onRequestClose={aoFechar}>
-      <View style={styles.fundo}>
+      <SafeAreaView style={styles.fundo} edges={['top', 'bottom']}>
         <View
           style={[
             styles.card,
@@ -30,15 +31,22 @@ export function ModalLgpd({
           ]}>
           <View style={styles.topo}>
             <View style={styles.tituloWrap}>
-              <Ionicons name="shield-checkmark-outline" size={20} color={tema.accent} />
-              <ThemedText type="smallBold">Termos de Uso e Privacidade (LGPD)</ThemedText>
+              <Ionicons name="shield-checkmark-outline" size={19} color={tema.accentText} />
+              <ThemedText type="smallBold" style={styles.flex1}>
+                Termos de Uso e Privacidade (LGPD)
+              </ThemedText>
             </View>
-            <Pressable onPress={aoFechar} hitSlop={8}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Fechar termos"
+              onPress={aoFechar}
+              hitSlop={10}
+              style={styles.btnFechar}>
               <Ionicons name="close" size={22} color={tema.textSecondary} />
             </Pressable>
           </View>
 
-          <ThemedText type="small" themeColor="textSecondary">
+          <ThemedText type="caption" themeColor="textSecondary">
             Versão {VERSAO_TERMOS_LGPD} · Lei nº 13.709/2018
           </ThemedText>
 
@@ -46,7 +54,7 @@ export function ModalLgpd({
             {SECOES_TERMOS_LGPD.map((sec) => (
               <View key={sec.titulo} style={styles.secao}>
                 <ThemedText type="smallBold">{sec.titulo}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
+                <ThemedText type="caption" themeColor="textSecondary">
                   {sec.conteudo}
                 </ThemedText>
               </View>
@@ -60,27 +68,29 @@ export function ModalLgpd({
             <Botao rotulo="Fechar" variante="ghost" onPress={aoFechar} />
           </View>
         </View>
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  flex1: { flex: 1 },
   fundo: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    backgroundColor: 'rgba(0,0,0,0.68)',
     justifyContent: 'center',
     padding: Spacing.three,
   },
   card: {
-    borderRadius: 18,
+    borderRadius: Radius.lg,
     borderWidth: 1,
     padding: Spacing.three,
     gap: Spacing.two,
-    maxHeight: '82%',
+    maxHeight: '84%',
     maxWidth: 460,
     width: '100%',
     alignSelf: 'center',
+    overflow: 'hidden',
   },
   topo: {
     flexDirection: 'row',
@@ -89,7 +99,13 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   tituloWrap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flex: 1 },
-  lista: { maxHeight: 340 },
+  btnFechar: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lista: { maxHeight: 340, flexShrink: 1 },
   listaConteudo: { gap: Spacing.three, paddingVertical: Spacing.one },
   secao: { gap: 4 },
   acoes: { gap: Spacing.one, marginTop: Spacing.one },

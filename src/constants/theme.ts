@@ -3,21 +3,27 @@ import '@/global.css';
 import { Platform } from 'react-native';
 
 /**
- * Paleta Dark-First (estilo Linear / Whoop / Apple Health):
- * fundo profundo, superfícies com borda sutil e acentos calmos.
+ * Paleta Dark-First (referências Linear + Things 3 + Structured):
+ * fundo profundo, superfícies em camadas sutis com borda hairline e contraste WCAG AA.
  */
 const DARK = {
   text: '#F4F6FA',
   background: '#0B0D11',
-  backgroundElement: '#14171F',
-  backgroundSelected: '#1E2330',
-  border: '#232836',
-  textSecondary: '#8B93A7',
-  accent: '#637BFF',
-  accentSoft: 'rgba(99, 123, 255, 0.16)',
+  backgroundElement: '#12151C',
+  backgroundSelected: '#1A1F2B',
+  border: 'rgba(255, 255, 255, 0.08)',
+  borderFocus: 'rgba(255, 255, 255, 0.16)',
+  textSecondary: '#8E97AB',
+  accent: '#4E67EB',
+  accentText: '#8DA2FF',
+  accentSoft: 'rgba(78, 103, 235, 0.16)',
+  onAccent: '#FFFFFF',
   foco: '#818CF8',
   corpo: '#2DD4BF',
+  onCorpo: '#06201C',
   consistencia: '#FBBF24',
+  erro: '#F87171',
+  erroSoft: 'rgba(248, 113, 113, 0.14)',
   energiaAlta: '#2DD4BF',
   energiaMedia: '#FBBF24',
   energiaBaixa: '#94A3B8',
@@ -51,15 +57,23 @@ export const Fonts = Platform.select({
   },
 });
 
+export const Radius = {
+  sm: 8,
+  md: 12,
+  lg: 16,
+  pill: 999,
+} as const;
+
 export const Spacing = {
   half: 2,
   one: 4,
   two: 8,
+  md: 12,
   three: 16,
   four: 20,
   five: 28,
   six: 48,
 } as const;
 
-export const BottomTabInset = Platform.select({ ios: 56, android: 76, web: 76 }) ?? 72;
+export const BottomTabInset = Platform.select({ ios: 56, android: 72, web: 72 }) ?? 72;
 export const MaxContentWidth = 680;

@@ -2,15 +2,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs, TabList, TabTrigger, TabSlot, TabTriggerSlotProps, TabListProps } from 'expo-router/ui';
 import type { ComponentProps } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 import { ThemedText } from './themed-text';
 
 type IconeTab = ComponentProps<typeof Ionicons>['name'];
 
-/** Dock inferior moderno para Web espelhando as 4 abas mobile */
+/** Dock inferior moderno para Web espelhando as 5 abas mobile */
 export default function AppTabs() {
   return (
     <Tabs>
@@ -67,9 +68,10 @@ export function TabButton({ children, isFocused, icone, iconeAtivo, ...props }: 
       <Ionicons
         name={isFocused ? iconeAtivo : icone}
         size={20}
-        color={isFocused ? tema.accent : tema.textSecondary}
+        color={isFocused ? tema.accentText : tema.textSecondary}
       />
       <ThemedText
+        numberOfLines={1}
         style={[
           styles.tabLabel,
           { color: isFocused ? tema.text : tema.textSecondary, fontWeight: isFocused ? '600' : '500' },
@@ -82,12 +84,17 @@ export function TabButton({ children, isFocused, icone, iconeAtivo, ...props }: 
 
 export function CustomTabList(props: TabListProps) {
   const tema = useTheme();
+  const insets = useSafeAreaInsets();
   return (
     <View
       {...props}
       style={[
         styles.tabListContainer,
-        { backgroundColor: tema.backgroundElement, borderTopColor: tema.border },
+        {
+          backgroundColor: tema.backgroundElement,
+          borderTopColor: tema.border,
+          paddingBottom: Math.max(8, insets.bottom + 4),
+        },
       ]}>
       <View style={styles.innerContainer}>{props.children}</View>
     </View>
@@ -114,10 +121,11 @@ const styles = StyleSheet.create({
   },
   tabBtn: {
     flex: 1,
+    minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 6,
-    borderRadius: 12,
+    borderRadius: Radius.md,
     gap: 2,
   },
   tabLabel: { fontSize: 11 },

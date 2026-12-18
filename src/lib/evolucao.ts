@@ -14,6 +14,12 @@ export type EventoXpLocal = {
 
 export type Selo = {
   id: string;
+  icone:
+    | 'sparkles-outline'
+    | 'shield-checkmark-outline'
+    | 'leaf-outline'
+    | 'flame-outline'
+    | 'trophy-outline';
   emoji: string;
   titulo: string;
   descricao: string;
@@ -121,20 +127,23 @@ export function listarSelos(eventos: EventoXpLocal[], sequencia: number): Selo[]
   return [
     {
       id: 'primeiro_passo',
+      icone: 'sparkles-outline',
       emoji: '🌱',
       titulo: 'Primeiro passo',
-      descricao: 'Concluiu sua primeira ação no Ritmo',
+      descricao: 'Concluiu sua primeira ação no LifeOs',
       conquistado: eventos.length > 0,
     },
     {
       id: 'nao_faltou_cansado',
+      icone: 'shield-checkmark-outline',
       emoji: '🛡️',
-      titulo: 'Não faltou mesmo cansado',
+      titulo: 'Constância adaptada',
       descricao: 'Completou um bloco express ou micro-passo de 5 min',
       conquistado: selosEventos.has('nao_faltou_cansado'),
     },
     {
       id: 'descanso_consciente',
+      icone: 'leaf-outline',
       emoji: '🌿',
       titulo: 'Descanso consciente',
       descricao: 'Usou o Descanso Planejado sem culpa',
@@ -142,6 +151,7 @@ export function listarSelos(eventos: EventoXpLocal[], sequencia: number): Selo[]
     },
     {
       id: 'sequencia_3',
+      icone: 'flame-outline',
       emoji: '🔥',
       titulo: '3 dias no ritmo',
       descricao: 'Manteve 3 dias seguidos de constância',
@@ -149,6 +159,7 @@ export function listarSelos(eventos: EventoXpLocal[], sequencia: number): Selo[]
     },
     {
       id: 'sequencia_7',
+      icone: 'trophy-outline',
       emoji: '🏆',
       titulo: 'Semana invicta',
       descricao: '7 dias seguidos mantendo a rotina viva',

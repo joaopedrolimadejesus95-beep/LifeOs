@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Botao } from '@/components/cartao';
 import { ThemedText } from '@/components/themed-text';
@@ -58,22 +59,28 @@ export default function AuthCallbackScreen() {
   }, [concluirOAuthCallback, params.code, params.error, params.error_description]);
 
   return (
-    <View style={[styles.raiz, { backgroundColor: tema.background }]}>
+    <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]} edges={['top', 'bottom']}>
       {erroLocal ? (
         <View style={styles.caixa}>
-          <ThemedText type="smallBold" style={{ color: tema.consistencia }}>
+          <ThemedText type="smallBold" style={{ color: tema.erro }}>
             {erroLocal}
           </ThemedText>
           <Botao rotulo="Voltar para o login" onPress={() => router.replace('/login')} />
         </View>
       ) : (
-        <ThemedText>Concluindo login...</ThemedText>
+        <View style={styles.loadingBox}>
+          <ActivityIndicator size="large" color={tema.accentText} />
+          <ThemedText type="small" themeColor="textSecondary">
+            Concluindo login...
+          </ThemedText>
+        </View>
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   raiz: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.four },
+  loadingBox: { alignItems: 'center', gap: Spacing.md },
   caixa: { gap: Spacing.three, maxWidth: 360, width: '100%' },
 });

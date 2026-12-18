@@ -1,12 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 
-import { Botao, Cartao } from '@/components/cartao';
+import { Botao, Cartao, SegmentedControl, StatusBanner } from '@/components/cartao';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { calcularSequencia } from '@/lib/evolucao';
 import { importarIcalPorUrl, parsearIcal } from '@/lib/ical';
@@ -25,24 +25,37 @@ import { supabase, supabaseConfigurado } from '@/lib/supabase';
 import { useRotina } from '@/stores/rotina';
 import { ROTULO_MODO } from '@/types/dominio';
 
+type AbaInt = 'estudos' | 'spotify' | 'email';
+
+const ABAS_INT: readonly { id: AbaInt; rotulo: string }[] = [
+  { id: 'estudos', rotulo: 'Estudos' },
+  { id: 'spotify', rotulo: 'Spotify' },
+  { id: 'email', rotulo: 'E-mail' },
+];
+
+type FeedbackStatus = { tipo: 'sucesso' | 'erro' | 'info'; texto: string } | null;
+
 export default function IntegracoesScreen() {
   const tema = useTheme();
   const { integracoes, diaAtual, janelas, eventosXp, atualizarIntegracoes, importarEntregasIcal } =
     useRotina();
 
-  const [abaInt, setAbaInt] = useState<'estudos' | 'spotify' | 'email'>('estudos');
+  const [abaInt, setAbaInt] = useState<AbaInt>('estudos');
   const [icalUrl, setIcalUrl] = useState(integracoes.moodleIcalUrl);
   const [icalTexto, setIcalTexto] = useState('');
   const [mostrarColarIcal, setMostrarColarIcal] = useState(false);
-  const [statusIcal, setStatusIcal] = useState<string | null>(null);
+  const [statusIcal, setStatusIcal] = useState<FeedbackStatus>(null);
   const [importando, setImportando] = useState(false);
 
   const [playEstudo, setPlayEstudo] = useState(integracoes.spotify.playlistEstudo);
   const [playTreino, setPlayTreino] = useState(integracoes.spotify.playlistTreino);
   const [playTreinoLeve, setPlayTreinoLeve] = useState(integracoes.spotify.playlistTreinoLeve ?? '');
   const [spotifyConectado, setSpotifyConectado] = useState(false);
+  const [conectandoSpotify, setConectandoSpotify] = useState(false);
   const [minhasPlaylists, setMinhasPlaylists] = useState<SpotifyPlaylistResumo[]>([]);
-  const [statusSpotify, setStatusSpotify] = useState<string | null>(null);
+  const [playlistsBuscadas, setPlaylistsBuscadas] = useState(false);
+  const [mostrarAvancadoSpotify, setMostrarAvancadoSpotify] = useState(false);
+  const [statusSpotify, setStatusSpotify] = useState<FeedbackStatus>(null);
 
   useEffect(() => {
     void lerTokenSpotify().then((t) => setSpotifyConectado(Boolean(t)));
@@ -52,7 +65,7 @@ export default function IntegracoesScreen() {
   const [emailHorario, setEmailHorario] = useState(integracoes.emailResumo.horario);
   const [emailAtivo, setEmailAtivo] = useState(integracoes.emailResumo.ativo);
   const [semanalAtivo, setSemanalAtivo] = useState(integracoes.emailResumo.semanalDomingo);
-  const [statusEmail, setStatusEmail] = useState<string | null>(null);
+  const [statusEmail, setStatusEmail] = useState<FeedbackStatus>(null);
   const [enviandoEmail, setEnviandoEmail] = useState(false);
 
   const estiloInput = [
@@ -68,7 +81,7 @@ export default function IntegracoesScreen() {
     const url = icalUrl.trim();
     atualizarIntegracoes({ moodleIcalUrl: url });
     if (!url) {
-      setStatusIcal('Cole o link .ics do seu Moodle ou Google Calendar.');
+      setStatusIcal({ tipo: 'erro', texto: 'Cole o link .ics do seu Moodle ou Google Agenda.' });
       return;
     }
     setImportando(true);
@@ -76,17 +89,21 @@ export default function IntegracoesScreen() {
     try {
       const eventos = await importarIcalPorUrl(url);
       const qtd = importarEntregasIcal(eventos);
-      setStatusIcal(
-        qtd > 0
-          ? `✓ ${qtd} entrega(s) futura(s) importada(s) para sua rotina.`
-          : 'Calendário lido, mas não havia entregas futuras novas.'
-      );
+      setStatusIcal({
+        tipo: qtd > 0 ? 'sucesso' : 'info',
+        texto:
+          qtd > 0
+            ? `${qtd} entrega(s) futura(s) importada(s) para sua rotina.`
+            : 'Calendário lido, mas não havia entregas futuras novas.',
+      });
     } catch (e) {
-      setStatusIcal(
-        e instanceof Error
-          ? `${e.message} Se sua faculdade exigir login nesse link, use a opção "Colar texto .ics" abaixo.`
-          : 'Não foi possível importar pelo link. Tente colar o conteúdo .ics abaixo.'
-      );
+      setStatusIcal({
+        tipo: 'erro',
+        texto:
+          e instanceof Error
+            ? `${e.message} Se sua faculdade exigir login nesse link, use "Colar texto .ics".`
+            : 'Não foi possível importar pelo link. Tente colar o conteúdo .ics abaixo.',
+      });
     } finally {
       setImportando(false);
     }
@@ -95,16 +112,21 @@ export default function IntegracoesScreen() {
   const importarTextoColado = () => {
     const bruto = icalTexto.trim();
     if (!bruto.includes('BEGIN:VEVENT')) {
-      setStatusIcal('Cole um arquivo .ics válido (ele precisa conter eventos BEGIN:VEVENT).');
+      setStatusIcal({
+        tipo: 'erro',
+        texto: 'Cole um arquivo .ics válido (ele precisa conter eventos BEGIN:VEVENT).',
+      });
       return;
     }
     const eventos = parsearIcal(bruto);
     const qtd = importarEntregasIcal(eventos);
-    setStatusIcal(
-      qtd > 0
-        ? `✓ ${qtd} entrega(s) futura(s) importada(s) do texto colado.`
-        : 'Calendário lido, mas não havia entregas futuras novas.'
-    );
+    setStatusIcal({
+      tipo: qtd > 0 ? 'sucesso' : 'info',
+      texto:
+        qtd > 0
+          ? `${qtd} entrega(s) futura(s) importada(s) do texto colado.`
+          : 'Calendário lido, mas não havia entregas futuras novas.',
+    });
     setIcalTexto('');
     setMostrarColarIcal(false);
   };
@@ -117,7 +139,10 @@ export default function IntegracoesScreen() {
     ];
     for (const c of campos) {
       if (c.val.trim() && !extrairRecursoSpotify(c.val)) {
-        setStatusSpotify(`Link inválido em "${c.nome}". Cole um link ou URI do Spotify.`);
+        setStatusSpotify({
+          tipo: 'erro',
+          texto: `Link inválido em "${c.nome}". Cole um link ou URI do Spotify.`,
+        });
         return;
       }
     }
@@ -128,28 +153,54 @@ export default function IntegracoesScreen() {
         playlistTreinoLeve: playTreinoLeve.trim(),
       },
     });
-    setStatusSpotify('✓ Playlists salvas. Elas abrem direto da tela de Foco.');
+    setStatusSpotify({
+      tipo: 'sucesso',
+      texto: 'Playlists salvas. Elas abrem direto da tela de Foco.',
+    });
   };
 
   const conectarContaSpotify = async () => {
+    if (conectandoSpotify) return;
+    setConectandoSpotify(true);
     setStatusSpotify(null);
     try {
       await conectarSpotifyPKCE();
       setSpotifyConectado(true);
       const listas = await listarMinhasPlaylistsSpotify();
       setMinhasPlaylists(listas);
-      setStatusSpotify(`✓ Conta conectada! ${listas.length} playlist(s) carregadas.`);
+      setPlaylistsBuscadas(true);
+      setStatusSpotify({
+        tipo: 'sucesso',
+        texto: `Conta conectada! ${listas.length} playlist(s) carregada(s).`,
+      });
     } catch (e) {
-      setStatusSpotify(e instanceof Error ? e.message : 'Falha ao conectar ao Spotify.');
+      setStatusSpotify({
+        tipo: 'erro',
+        texto: e instanceof Error ? e.message : 'Falha ao conectar ao Spotify.',
+      });
+    } finally {
+      setConectandoSpotify(false);
     }
   };
 
   const carregarPlaylistsConta = async () => {
+    if (conectandoSpotify) return;
+    setConectandoSpotify(true);
+    setStatusSpotify(null);
     try {
       const listas = await listarMinhasPlaylistsSpotify();
       setMinhasPlaylists(listas);
+      setPlaylistsBuscadas(true);
+      if (listas.length === 0) {
+        setStatusSpotify({ tipo: 'info', texto: 'Nenhuma playlist encontrada nesta conta.' });
+      }
     } catch (e) {
-      setStatusSpotify(e instanceof Error ? e.message : 'Não foi possível listar playlists.');
+      setStatusSpotify({
+        tipo: 'erro',
+        texto: e instanceof Error ? e.message : 'Não foi possível listar playlists.',
+      });
+    } finally {
+      setConectandoSpotify(false);
     }
   };
 
@@ -162,19 +213,20 @@ export default function IntegracoesScreen() {
         semanalDomingo: semanalAtivo,
       },
     });
-    setStatusEmail('✓ Preferências de resumo por e-mail salvas.');
+    setStatusEmail({ tipo: 'sucesso', texto: 'Preferências de resumo por e-mail salvas.' });
   };
 
   const enviarEmailTeste = async () => {
     const para = emailDestino.trim();
     if (!para || !para.includes('@')) {
-      setStatusEmail('Informe um endereço de e-mail válido antes de testar.');
+      setStatusEmail({ tipo: 'erro', texto: 'Informe um endereço de e-mail válido antes de testar.' });
       return;
     }
     if (!supabaseConfigurado) {
-      setStatusEmail(
-        'Modo offline ativo: o envio real acontece após conectar sua conta na nuvem. Veja a prévia abaixo.'
-      );
+      setStatusEmail({
+        tipo: 'info',
+        texto: 'Modo offline ativo: o envio real acontece após conectar na nuvem. Veja a prévia abaixo.',
+      });
       return;
     }
 
@@ -183,7 +235,10 @@ export default function IntegracoesScreen() {
     try {
       const { data: sessao } = await supabase.auth.getSession();
       if (!sessao.session) {
-        setStatusEmail('Entre com sua conta Google para disparar o e-mail de teste.');
+        setStatusEmail({
+          tipo: 'erro',
+          texto: 'Entre com sua conta (Google ou e-mail) para disparar o e-mail de teste.',
+        });
         return;
       }
       const janelaHoje = janelas.find((j) => j.dia_semana === new Date().getDay());
@@ -202,11 +257,12 @@ export default function IntegracoesScreen() {
         },
       });
       if (error) throw error;
-      setStatusEmail(`✓ E-mail de teste enviado para ${para}.`);
+      setStatusEmail({ tipo: 'sucesso', texto: `E-mail de teste enviado para ${para}.` });
     } catch {
-      setStatusEmail(
-        'Não foi possível disparar agora. Verifique se o serviço de e-mail na nuvem já foi publicado.'
-      );
+      setStatusEmail({
+        tipo: 'erro',
+        texto: 'Não foi possível disparar agora. Verifique se a função de e-mail já foi publicada.',
+      });
     } finally {
       setEnviandoEmail(false);
     }
@@ -216,350 +272,398 @@ export default function IntegracoesScreen() {
 
   return (
     <Tela
+      modal
+      comTeclado
       titulo="Integrações"
       subtitulo="Moodle, Classroom, Spotify e e-mail"
       acaoDireita={
-        <Pressable onPress={() => router.back()} hitSlop={8}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Fechar integrações"
+          onPress={() => router.back()}
+          style={styles.btnFechar}>
           <Ionicons name="close" size={24} color={tema.textSecondary} />
         </Pressable>
       }>
-      <View
-        style={[
-          styles.segmentos,
-          { backgroundColor: tema.backgroundElement, borderColor: tema.border },
-        ]}>
-        {(
-          [
-            { id: 'estudos', rotulo: 'Estudos' },
-            { id: 'spotify', rotulo: 'Spotify' },
-            { id: 'email', rotulo: 'E-mail' },
-          ] as const
-        ).map((item) => {
-          const ativo = abaInt === item.id;
-          return (
-            <Pressable
-              key={item.id}
-              onPress={() => setAbaInt(item.id)}
-              style={[styles.segItem, ativo && { backgroundColor: tema.accentSoft }]}>
-              <ThemedText
-                style={[
-                  styles.segTexto,
-                  { color: ativo ? tema.text : tema.textSecondary, fontWeight: ativo ? '600' : '500' },
-                ]}>
-                {item.rotulo}
-              </ThemedText>
-            </Pressable>
-          );
-        })}
-      </View>
+      <SegmentedControl opcoes={ABAS_INT} valor={abaInt} aoMudar={setAbaInt} />
 
       {/* Moodle & Classroom */}
       {abaInt === 'estudos' ? (
-        <Cartao corBordaLateral={tema.foco}>
-        <ThemedText type="smallBold">🎓 Moodle & Google Classroom (.ics)</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          • Moodle: Calendário → Exportar calendário → Obter URL.{'\n'}• Classroom: abra no Google Agenda → Configurações da agenda da turma → Endereço secreto em iCal (ou baixe o arquivo .ics).
-        </ThemedText>
-        <TextInput
-          value={icalUrl}
-          onChangeText={setIcalUrl}
-          placeholder="https://moodle.../calendar/export_execute.php?..."
-          placeholderTextColor={tema.textSecondary}
-          autoCapitalize="none"
-          style={estiloInput}
-        />
-        <View style={styles.linha}>
-          <View style={styles.flex1}>
-            <Botao
-              rotulo={importando ? 'Importando...' : 'Importar por link'}
-              desabilitado={importando}
-              onPress={() => void sincronizarIcal()}
-            />
+        <Cartao>
+          <View style={styles.tituloSecao}>
+            <Ionicons name="school-outline" size={18} color={tema.foco} />
+            <ThemedText type="smallBold">Moodle & Google Classroom (.ics)</ThemedText>
           </View>
-          <View style={styles.flex1}>
-            <Botao
-              rotulo={mostrarColarIcal ? 'Fechar' : 'Colar texto .ics'}
-              variante="secundario"
-              onPress={() => setMostrarColarIcal((v) => !v)}
-            />
-          </View>
-        </View>
-        {mostrarColarIcal ? (
-          <View style={{ gap: Spacing.two }}>
-            <TextInput
-              value={icalTexto}
-              onChangeText={setIcalTexto}
-              placeholder="Cole aqui o conteúdo do arquivo .ics..."
-              placeholderTextColor={tema.textSecondary}
-              multiline
-              style={[estiloInput, { minHeight: 90, textAlignVertical: 'top' }]}
-            />
-            <Botao rotulo="Importar texto colado" onPress={importarTextoColado} />
-          </View>
-        ) : null}
-        {statusIcal ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            {statusIcal}
+          <ThemedText type="caption" themeColor="textSecondary">
+            • Moodle: Calendário → Exportar calendário → Obter URL.{'\n'}• Classroom: abra no Google
+            Agenda → Configurações da agenda → Endereço secreto em iCal.
           </ThemedText>
-        ) : null}
-      </Cartao>
+          <TextInput
+            value={icalUrl}
+            onChangeText={setIcalUrl}
+            placeholder="https://moodle.../calendar/export_execute.php?..."
+            placeholderTextColor={tema.textSecondary}
+            autoCapitalize="none"
+            style={estiloInput}
+          />
+          <View style={styles.linha}>
+            <View style={styles.flex1}>
+              <Botao
+                rotulo={importando ? 'Importando...' : 'Importar link'}
+                desabilitado={importando}
+                onPress={() => void sincronizarIcal()}
+              />
+            </View>
+            <View style={styles.flex1}>
+              <Botao
+                rotulo={mostrarColarIcal ? 'Fechar' : 'Colar .ics'}
+                variante="secundario"
+                onPress={() => setMostrarColarIcal((v) => !v)}
+              />
+            </View>
+          </View>
+          {mostrarColarIcal ? (
+            <View style={styles.blocoSub}>
+              <TextInput
+                value={icalTexto}
+                onChangeText={setIcalTexto}
+                placeholder="Cole aqui o conteúdo do arquivo .ics..."
+                placeholderTextColor={tema.textSecondary}
+                multiline
+                style={[estiloInput, { minHeight: 90, textAlignVertical: 'top' }]}
+              />
+              <Botao rotulo="Importar texto colado" onPress={importarTextoColado} />
+            </View>
+          ) : null}
+          {statusIcal ? <StatusBanner tipo={statusIcal.tipo} mensagem={statusIcal.texto} /> : null}
+        </Cartao>
       ) : null}
 
       {/* Spotify */}
       {abaInt === 'spotify' ? (
-        <Cartao corBordaLateral={tema.corpo}>
-        <ThemedText type="smallBold">🎵 Spotify (trilha por contexto)</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          Playlist para Estudo / Entregas:
-        </ThemedText>
-        <TextInput
-          value={playEstudo}
-          onChangeText={setPlayEstudo}
-          placeholder="https://open.spotify.com/playlist/..."
-          placeholderTextColor={tema.textSecondary}
-          autoCapitalize="none"
-          style={estiloInput}
-        />
-        <ThemedText type="small" themeColor="textSecondary">
-          Playlist para Treino Completo:
-        </ThemedText>
-        <TextInput
-          value={playTreino}
-          onChangeText={setPlayTreino}
-          placeholder="https://open.spotify.com/playlist/..."
-          placeholderTextColor={tema.textSecondary}
-          autoCapitalize="none"
-          style={estiloInput}
-        />
-        <ThemedText type="small" themeColor="textSecondary">
-          Playlist para Treino Leve (Modo Reduzido / Sobrevivência):
-        </ThemedText>
-        <TextInput
-          value={playTreinoLeve}
-          onChangeText={setPlayTreinoLeve}
-          placeholder="https://open.spotify.com/playlist/..."
-          placeholderTextColor={tema.textSecondary}
-          autoCapitalize="none"
-          style={estiloInput}
-        />
-        <View style={styles.linha}>
-          <View style={styles.flex1}>
-            <Botao rotulo="Salvar playlists" onPress={salvarSpotify} />
+        <Cartao>
+          <View style={styles.tituloSecao}>
+            <Ionicons name="musical-notes-outline" size={18} color={tema.corpo} />
+            <ThemedText type="smallBold">Spotify (trilha por contexto)</ThemedText>
           </View>
-          <View style={styles.flex1}>
-            <Botao
-              rotulo="Testar estudo"
-              variante="secundario"
-              onPress={() =>
-                void abrirPlaylistSpotify('estudo', {
-                  playlistEstudo: playEstudo,
-                  playlistTreino: playTreino,
-                  playlistTreinoLeve: playTreinoLeve,
-                })
-              }
-            />
-          </View>
-        </View>
-        <Botao
-          rotulo="Testar treino"
-          variante="secundario"
-          onPress={() =>
-            void abrirPlaylistSpotify('treino', {
-              playlistEstudo: playEstudo,
-              playlistTreino: playTreino,
-              playlistTreinoLeve: playTreinoLeve,
-            })
-          }
-        />
-        {spotifyOAuthConfigurado ? (
+
+          <ThemedText type="caption" themeColor="textSecondary">
+            Playlist para Estudo / Entregas
+          </ThemedText>
+          <TextInput
+            value={playEstudo}
+            onChangeText={setPlayEstudo}
+            placeholder="https://open.spotify.com/playlist/..."
+            placeholderTextColor={tema.textSecondary}
+            autoCapitalize="none"
+            style={estiloInput}
+          />
+
+          <ThemedText type="caption" themeColor="textSecondary">
+            Playlist para Treino Completo
+          </ThemedText>
+          <TextInput
+            value={playTreino}
+            onChangeText={setPlayTreino}
+            placeholder="https://open.spotify.com/playlist/..."
+            placeholderTextColor={tema.textSecondary}
+            autoCapitalize="none"
+            style={estiloInput}
+          />
+
+          <ThemedText type="caption" themeColor="textSecondary">
+            Playlist para Treino Leve (Reduzido / Sobrevivência)
+          </ThemedText>
+          <TextInput
+            value={playTreinoLeve}
+            onChangeText={setPlayTreinoLeve}
+            placeholder="https://open.spotify.com/playlist/..."
+            placeholderTextColor={tema.textSecondary}
+            autoCapitalize="none"
+            style={estiloInput}
+          />
+
           <View style={styles.linha}>
-            <View style={styles.flex1}>
+            <View style={styles.btnCol}>
+              <Botao rotulo="Salvar playlists" onPress={salvarSpotify} />
+            </View>
+            <View style={styles.btnCol}>
               <Botao
-                rotulo={spotifyConectado ? 'Escolher das minhas playlists' : 'Conectar conta Spotify'}
+                rotulo="Testar estudo"
                 variante="secundario"
                 onPress={() =>
-                  void (spotifyConectado ? carregarPlaylistsConta() : conectarContaSpotify())
+                  void abrirPlaylistSpotify('estudo', {
+                    playlistEstudo: playEstudo,
+                    playlistTreino: playTreino,
+                    playlistTreinoLeve: playTreinoLeve,
+                  })
                 }
               />
             </View>
-            {spotifyConectado ? (
-              <Pressable
-                onPress={() => {
-                  void desconectarSpotify();
-                  setSpotifyConectado(false);
-                  setMinhasPlaylists([]);
-                }}
-                style={[styles.chip, { backgroundColor: tema.backgroundSelected, justifyContent: 'center' }]}>
-                <ThemedText type="small">Desconectar</ThemedText>
-              </Pressable>
-            ) : null}
           </View>
-        ) : (
-          <View style={[styles.previaEmail, { backgroundColor: tema.background }]}>
-            <ThemedText type="smallBold">Conectar sua conta Spotify (opcional)</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              Para o LifeOs ler seu gosto musical e criar playlists reais na sua conta:{'\n'}
-              1. Crie um app em developer.spotify.com/dashboard{'\n'}
-              2. Adicione esta Redirect URI: {obterRedirectUriSpotify()} (e lifeos://spotify no celular){'\n'}
-              3. Cole o Client ID em EXPO_PUBLIC_SPOTIFY_CLIENT_ID no arquivo .env e reinicie o Expo.
-            </ThemedText>
-          </View>
-        )}
-        {minhasPlaylists.length > 0 ? (
-          <View style={{ gap: Spacing.one }}>
-            <ThemedText type="smallBold">Suas playlists (toque para definir):</ThemedText>
-            {minhasPlaylists.map((pl) => (
-              <View key={pl.id} style={[styles.previaEmail, { backgroundColor: tema.background }]}>
-                <ThemedText type="smallBold">
-                  {pl.name} ({pl.tracksTotal} faixas)
-                </ThemedText>
-                <View style={styles.linhaChips}>
-                  <Pressable
-                    onPress={() => setPlayEstudo(pl.webUrl)}
-                    style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
-                    <ThemedText type="small">Usar em Estudo</ThemedText>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setPlayTreino(pl.webUrl)}
-                    style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
-                    <ThemedText type="small">Usar em Treino</ThemedText>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setPlayTreinoLeve(pl.webUrl)}
-                    style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
-                    <ThemedText type="small">Treino Leve</ThemedText>
-                  </Pressable>
+          <Botao
+            rotulo="Testar treino"
+            variante="secundario"
+            onPress={() =>
+              void abrirPlaylistSpotify('treino', {
+                playlistEstudo: playEstudo,
+                playlistTreino: playTreino,
+                playlistTreinoLeve: playTreinoLeve,
+              })
+            }
+          />
+
+          {spotifyOAuthConfigurado ? (
+            <View style={[styles.divisorSecao, { borderTopColor: tema.border }]}>
+              <View style={styles.linha}>
+                <View style={styles.flex1}>
+                  <Botao
+                    rotulo={
+                      conectandoSpotify
+                        ? 'Conectando...'
+                        : spotifyConectado
+                          ? 'Minhas playlists'
+                          : 'Conectar Spotify'
+                    }
+                    variante="secundario"
+                    desabilitado={conectandoSpotify}
+                    onPress={() =>
+                      void (spotifyConectado ? carregarPlaylistsConta() : conectarContaSpotify())
+                    }
+                  />
                 </View>
+                {spotifyConectado ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Desconectar conta Spotify"
+                    onPress={() => {
+                      void desconectarSpotify();
+                      setSpotifyConectado(false);
+                      setMinhasPlaylists([]);
+                      setPlaylistsBuscadas(false);
+                    }}
+                    style={[styles.btnDesconectar, { borderColor: tema.border }]}>
+                    <ThemedText type="caption" themeColor="textSecondary">
+                      Desconectar
+                    </ThemedText>
+                  </Pressable>
+                ) : null}
               </View>
-            ))}
-          </View>
-        ) : null}
-        {statusSpotify ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            {statusSpotify}
-          </ThemedText>
-        ) : null}
-      </Cartao>
+            </View>
+          ) : (
+            <View style={[styles.divisorSecao, { borderTopColor: tema.border }]}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setMostrarAvancadoSpotify((v) => !v)}
+                style={styles.linhaAvancado}>
+                <ThemedText type="caption" themeColor="textSecondary" style={styles.flex1}>
+                  Quer conectar sua conta para a IA criar playlists direto no seu perfil?
+                </ThemedText>
+                <Ionicons
+                  name={mostrarAvancadoSpotify ? 'chevron-up' : 'chevron-down'}
+                  size={16}
+                  color={tema.textSecondary}
+                />
+              </Pressable>
+              {mostrarAvancadoSpotify ? (
+                <ThemedText type="caption" themeColor="textSecondary">
+                  Configuração avançada: crie um app em developer.spotify.com/dashboard, adicione a
+                  Redirect URI {obterRedirectUriSpotify()} (e lifeos://spotify no celular) e defina
+                  EXPO_PUBLIC_SPOTIFY_CLIENT_ID no .env.
+                </ThemedText>
+              ) : null}
+            </View>
+          )}
+
+          {playlistsBuscadas && minhasPlaylists.length > 0 ? (
+            <View style={[styles.divisorSecao, { borderTopColor: tema.border }]}>
+              <ThemedText type="smallBold">Suas playlists (toque para vincular)</ThemedText>
+              {minhasPlaylists.map((pl) => (
+                <View
+                  key={pl.id}
+                  style={[styles.playlistItem, { borderBottomColor: tema.border }]}>
+                  <ThemedText type="smallBold" numberOfLines={1}>
+                    {pl.name} ({pl.tracksTotal} faixas)
+                  </ThemedText>
+                  <View style={styles.linhaChips}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPlayEstudo(pl.webUrl)}
+                      style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
+                      <ThemedText type="caption">Estudo</ThemedText>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPlayTreino(pl.webUrl)}
+                      style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
+                      <ThemedText type="caption">Treino</ThemedText>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => setPlayTreinoLeve(pl.webUrl)}
+                      style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
+                      <ThemedText type="caption">Leve</ThemedText>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {statusSpotify ? (
+            <StatusBanner tipo={statusSpotify.tipo} mensagem={statusSpotify.texto} />
+          ) : null}
+        </Cartao>
       ) : null}
 
       {/* E-mail diário */}
       {abaInt === 'email' ? (
-        <Cartao corBordaLateral={tema.accent}>
-        <ThemedText type="smallBold">✉️ Resumo diário por e-mail</ThemedText>
-        <TextInput
-          value={emailDestino}
-          onChangeText={setEmailDestino}
-          placeholder="seu-email@exemplo.com"
-          placeholderTextColor={tema.textSecondary}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          style={estiloInput}
-        />
-        <View style={styles.linha}>
-          <View style={styles.flex1}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Horário do resumo
-            </ThemedText>
-            <TextInput
-              value={emailHorario}
-              onChangeText={setEmailHorario}
-              placeholder="07:30"
-              placeholderTextColor={tema.textSecondary}
-              style={estiloInput}
-            />
+        <Cartao>
+          <View style={styles.tituloSecao}>
+            <Ionicons name="mail-outline" size={18} color={tema.accentText} />
+            <ThemedText type="smallBold">Resumo diário por e-mail</ThemedText>
           </View>
-        </View>
-        <View style={styles.linhaChips}>
-          <Pressable
-            onPress={() => setEmailAtivo((v) => !v)}
-            style={[
-              styles.chip,
-              { backgroundColor: emailAtivo ? tema.accent : tema.backgroundSelected },
-            ]}>
-            <ThemedText type="small" style={emailAtivo ? { color: '#FFFFFF' } : undefined}>
-              Resumo diário: {emailAtivo ? 'Ativo' : 'Pausado'}
-            </ThemedText>
-          </Pressable>
-          <Pressable
-            onPress={() => setSemanalAtivo((v) => !v)}
-            style={[
-              styles.chip,
-              { backgroundColor: semanalAtivo ? tema.accent : tema.backgroundSelected },
-            ]}>
-            <ThemedText type="small" style={semanalAtivo ? { color: '#FFFFFF' } : undefined}>
-              Resumo domingo: {semanalAtivo ? 'Ativo' : 'Pausado'}
-            </ThemedText>
-          </Pressable>
-        </View>
-        <View style={styles.linha}>
-          <View style={styles.flex1}>
-            <Botao rotulo="Salvar configurações" onPress={salvarEmail} />
-          </View>
-          <View style={styles.flex1}>
-            <Botao
-              rotulo={enviandoEmail ? 'Enviando...' : 'Enviar teste'}
-              variante="secundario"
-              desabilitado={enviandoEmail}
-              onPress={() => void enviarEmailTeste()}
-            />
-          </View>
-        </View>
-        {statusEmail ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            {statusEmail}
-          </ThemedText>
-        ) : null}
+          <TextInput
+            value={emailDestino}
+            onChangeText={setEmailDestino}
+            placeholder="seu-email@exemplo.com"
+            placeholderTextColor={tema.textSecondary}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            style={estiloInput}
+          />
 
-        {/* Prévia visual do e-mail */}
-        <View style={[styles.previaEmail, { backgroundColor: tema.background }]}>
-          <ThemedText type="smallBold">Prévia do briefing de 15 segundos:</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Bom dia! Modo sugerido hoje: {ROTULO_MODO[diaAtual?.modo ?? 'padrao']}.
+          <ThemedText type="caption" themeColor="textSecondary">
+            Horário do resumo
           </ThemedText>
-          {blocosHoje.length > 0 ? (
-            blocosHoje.map((b) => (
-              <ThemedText key={b.id} type="small">
-                • {b.inicio ? `${b.inicio} — ` : ''}
-                {b.titulo} ({b.duracao_min} min)
-              </ThemedText>
-            ))
-          ) : (
-            <ThemedText type="small" themeColor="textSecondary">
-              • Seus blocos do dia vão aparecer aqui automaticamente.
+          <TextInput
+            value={emailHorario}
+            onChangeText={setEmailHorario}
+            placeholder="07:30"
+            placeholderTextColor={tema.textSecondary}
+            style={estiloInput}
+          />
+
+          <View style={[styles.switchRow, { borderTopColor: tema.border }]}>
+            <ThemedText type="small" style={styles.flex1}>
+              Resumo diário pela manhã
             </ThemedText>
-          )}
-        </View>
-      </Cartao>
+            <Switch
+              value={emailAtivo}
+              onValueChange={setEmailAtivo}
+              trackColor={{ false: tema.backgroundSelected, true: tema.accent }}
+              thumbColor={tema.onAccent}
+            />
+          </View>
+
+          <View style={[styles.switchRow, { borderTopColor: tema.border }]}>
+            <ThemedText type="small" style={styles.flex1}>
+              Resumo semanal aos domingos
+            </ThemedText>
+            <Switch
+              value={semanalAtivo}
+              onValueChange={setSemanalAtivo}
+              trackColor={{ false: tema.backgroundSelected, true: tema.accent }}
+              thumbColor={tema.onAccent}
+            />
+          </View>
+
+          <View style={styles.linha}>
+            <View style={styles.flex1}>
+              <Botao rotulo="Salvar" onPress={salvarEmail} />
+            </View>
+            <View style={styles.flex1}>
+              <Botao
+                rotulo={enviandoEmail ? 'Enviando...' : 'Enviar teste'}
+                variante="secundario"
+                desabilitado={enviandoEmail}
+                onPress={() => void enviarEmailTeste()}
+              />
+            </View>
+          </View>
+
+          {statusEmail ? <StatusBanner tipo={statusEmail.tipo} mensagem={statusEmail.texto} /> : null}
+
+          <View style={[styles.divisorSecao, { borderTopColor: tema.border }]}>
+            <ThemedText type="smallBold">Prévia do briefing diário</ThemedText>
+            <ThemedText type="caption" themeColor="textSecondary">
+              Bom dia! Modo sugerido hoje: {ROTULO_MODO[diaAtual?.modo ?? 'padrao']}.
+            </ThemedText>
+            {blocosHoje.length > 0 ? (
+              blocosHoje.map((b) => (
+                <ThemedText key={b.id} type="caption">
+                  • {b.inicio ? `${b.inicio} — ` : ''}
+                  {b.titulo} ({b.duracao_min} min)
+                </ThemedText>
+              ))
+            ) : (
+              <ThemedText type="caption" themeColor="textSecondary">
+                • Seus blocos do dia vão aparecer aqui automaticamente.
+              </ThemedText>
+            )}
+          </View>
+        </Cartao>
       ) : null}
     </Tela>
   );
 }
 
 const styles = StyleSheet.create({
-  segmentos: {
-    flexDirection: 'row',
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 4,
-    gap: 4,
+  flex1: { flex: 1 },
+  btnFechar: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  segItem: { flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center' },
-  segTexto: { fontSize: 13 },
+  tituloSecao: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   input: {
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: 11,
+    borderRadius: Radius.md,
+    minHeight: 44,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 10,
     fontSize: 15,
   },
-  linha: { flexDirection: 'row', gap: Spacing.two },
-  flex1: { flex: 1 },
+  linha: { flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' },
+  btnCol: { flex: 1, minWidth: 136 },
+  blocoSub: { gap: Spacing.two },
+  divisorSecao: { borderTopWidth: 1, paddingTop: Spacing.md, gap: Spacing.two },
+  btnDesconectar: {
+    minHeight: 44,
+    paddingHorizontal: Spacing.md,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  linhaAvancado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    minHeight: 40,
+  },
+  playlistItem: {
+    borderBottomWidth: 1,
+    paddingBottom: Spacing.two,
+    gap: Spacing.two,
+  },
   linhaChips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chip: { borderRadius: Spacing.five, paddingVertical: 6, paddingHorizontal: Spacing.three },
-  previaEmail: {
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-    gap: 4,
-    marginTop: Spacing.one,
+  chip: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: Radius.pill,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    borderTopWidth: 1,
+    paddingTop: Spacing.two,
+    minHeight: 44,
   },
 });

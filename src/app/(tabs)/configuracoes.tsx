@@ -1,14 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, Share, StyleSheet, Switch, View } from 'react-native';
 
 import { AvatarPerfil } from '@/components/avatar-perfil';
-import { Botao, Cartao } from '@/components/cartao';
+import { Cartao, GrupoLista, LinhaGrupo, StatusBanner } from '@/components/cartao';
 import { ModalLgpd } from '@/components/modal-lgpd';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   atualizarAutorizacaoIaLgpd,
@@ -27,13 +27,14 @@ import { useRotina } from '@/stores/rotina';
 export default function ConfiguracoesScreen() {
   const tema = useTheme();
   const { usuarioAtual, sair } = useAuth();
-  const { janelas, treinos, materias, entregas, preferencias, integracoes, limparTudo } =
-    useRotina();
+  const { janelas, treinos, materias, integracoes, limparTudo } = useRotina();
 
   const [consentimento, setConsentimento] = useState<ConsentimentoLgpd | null>(null);
   const [spotifyConectado, setSpotifyConectado] = useState(false);
   const [modalLgpdAberto, setModalLgpdAberto] = useState(false);
-  const [statusAcao, setStatusAcao] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ msg: string; tipo: 'sucesso' | 'erro' | 'info' } | null>(
+    null
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -44,23 +45,30 @@ export default function ConfiguracoesScreen() {
 
   const autorizouIa = consentimento?.autorizouIa ?? true;
 
-  const alternarIa = async () => {
-    const proximo = await atualizarAutorizacaoIaLgpd(!autorizouIa);
+  const alternarIa = async (valor: boolean) => {
+    const proximo = await atualizarAutorizacaoIaLgpd(valor);
     setConsentimento(proximo);
-    setStatusAcao(
-      proximo.autorizouIa
-        ? '✓ Assistente Gemini IA autorizado.'
-        : '✓ Assistente IA pausado: o chat usará apenas modo local.'
-    );
+    setFeedback({
+      tipo: 'sucesso',
+      msg: proximo.autorizouIa
+        ? 'Assistente Gemini IA autorizado.'
+        : 'IA pausada: o chat usará apenas modo local.',
+    });
   };
 
   const testarNotificacao = async () => {
     const janelaBase = janelas.find((j) => j.dia_semana === new Date().getDay()) ?? janelas[0];
     const ok = await agendarRitualFimExpediente(janelaBase?.fim ?? '18:00');
-    setStatusAcao(
+    setFeedback(
       ok
-        ? `✓ Lembrete de fim de expediente agendado (${janelaBase?.fim ?? '18:00'}).`
-        : 'Permissão de notificação indisponível neste navegador/aparelho.'
+        ? {
+            tipo: 'sucesso',
+            msg: `Lembrete de fim de expediente agendado (${janelaBase?.fim ?? '18:00'}).`,
+          }
+        : {
+            tipo: 'erro',
+            msg: 'Permissão de notificação indisponível neste navegador ou aparelho.',
+          }
     );
   };
 
@@ -96,21 +104,34 @@ export default function ConfiguracoesScreen() {
       a.download = `lifeos-dados-lgpd-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setStatusAcao('✓ Arquivo JSON exportado com todos os seus dados.');
+      setFeedback({ tipo: 'sucesso', msg: 'Arquivo JSON exportado com todos os seus dados.' });
       return;
     }
 
-    await Share.share({
-      title: 'Meus dados LifeOs (LGPD)',
-      message: json,
-    });
+    try {
+      await Share.share({ title: 'Meus dados LifeOs (LGPD)', message: json });
+      setFeedback({ tipo: 'sucesso', msg: 'Exportação dos seus dados aberta para compartilhar.' });
+    } catch {
+      setFeedback({ tipo: 'erro', msg: 'Não foi possível exportar os dados agora.' });
+    }
+  };
+
+  const confirmarSair = () => {
+    if (Platform.OS === 'web') {
+      if (window.confirm('Deseja sair da sua conta agora?')) void sair();
+      return;
+    }
+    Alert.alert('Sair da conta', 'Você poderá entrar novamente quando quiser.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Sair', style: 'destructive', onPress: () => void sair() },
+    ]);
   };
 
   const confirmarLimparRotina = () => {
     if (Platform.OS === 'web') {
       if (window.confirm('Apagar horários, treinos, matérias e progresso da rotina?')) {
         limparTudo();
-        setStatusAcao('✓ Dados da rotina limpos.');
+        setFeedback({ tipo: 'sucesso', msg: 'Dados da rotina limpos.' });
       }
       return;
     }
@@ -119,7 +140,14 @@ export default function ConfiguracoesScreen() {
       'Isso apaga seus horários, treinos, matérias e entregas salvos.',
       [
         { text: 'Cancelar', style: 'cancel' },
-        { text: 'Limpar', style: 'destructive', onPress: limparTudo },
+        {
+          text: 'Limpar',
+          style: 'destructive',
+          onPress: () => {
+            limparTudo();
+            setFeedback({ tipo: 'sucesso', msg: 'Dados da rotina limpos.' });
+          },
+        },
       ]
     );
   };
@@ -131,11 +159,7 @@ export default function ConfiguracoesScreen() {
       await sair();
     };
     if (Platform.OS === 'web') {
-      if (
-        window.confirm(
-          'Revogar consentimento LGPD, apagar os dados da rotina e sair da conta?'
-        )
-      ) {
+      if (window.confirm('Revogar consentimento LGPD, apagar os dados da rotina e sair?')) {
         void executar();
       }
       return;
@@ -155,19 +179,17 @@ export default function ConfiguracoesScreen() {
       ? 'Google'
       : usuarioAtual?.provedor === 'email'
         ? 'E-mail'
-        : 'Visitante (offline)';
+        : 'Visitante';
 
   return (
-    <Tela titulo="Configurações" subtitulo="Conta, integrações, rotina e privacidade">
-      {statusAcao ? (
-        <Cartao corBordaLateral={tema.corpo}>
-          <ThemedText type="small">{statusAcao}</ThemedText>
-        </Cartao>
-      ) : null}
-
-      {/* Perfil, Conta e Nuvem */}
-      <Cartao corBordaLateral={usuarioAtual?.avatarCor || tema.accent}>
-        <Pressable onPress={() => router.push('/perfil')} style={styles.linhaTopo}>
+    <Tela titulo="Ajustes" subtitulo="Perfil, integrações e privacidade">
+      {/* Cartão compacto do Perfil */}
+      <Cartao>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Editar meu perfil"
+          onPress={() => router.push('/perfil')}
+          style={styles.perfilLinha}>
           <AvatarPerfil
             nome={usuarioAtual?.nome}
             emoji={usuarioAtual?.avatarEmoji}
@@ -175,142 +197,110 @@ export default function ConfiguracoesScreen() {
             tamanho={46}
           />
           <View style={styles.flex1}>
-            <ThemedText type="smallBold">{usuarioAtual?.nome ?? 'Usuário LifeOs'}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {usuarioAtual?.objetivo || usuarioAtual?.email || 'Toque para editar seu perfil'}
+            <ThemedText type="smallBold" numberOfLines={1}>
+              {usuarioAtual?.nome ?? 'Usuário LifeOs'}
+            </ThemedText>
+            <ThemedText type="caption" themeColor="textSecondary" numberOfLines={1}>
+              {usuarioAtual?.objetivo || usuarioAtual?.email || 'Toque para editar perfil'}
             </ThemedText>
           </View>
           <View style={[styles.selo, { backgroundColor: tema.accentSoft }]}>
-            <ThemedText style={[styles.seloTexto, { color: tema.accent }]}>
+            <ThemedText style={[styles.seloTexto, { color: tema.accentText }]}>
               {rotuloProvedor}
             </ThemedText>
           </View>
+          <Ionicons name="chevron-forward" size={16} color={tema.textSecondary} />
         </Pressable>
-
-        <Botao
-          icone="person-outline"
-          rotulo="Editar perfil e objetivo"
-          onPress={() => router.push('/perfil')}
-        />
-
-        <View style={styles.linhaInfo}>
-          <Ionicons
-            name={supabaseConfigurado ? 'cloud-done-outline' : 'phone-portrait-outline'}
-            size={16}
-            color={supabaseConfigurado ? tema.corpo : tema.textSecondary}
-          />
-          <ThemedText type="small" themeColor="textSecondary">
-            {supabaseConfigurado
-              ? 'Sincronização em nuvem (Supabase) ativa'
-              : 'Armazenamento local neste dispositivo'}
-          </ThemedText>
-        </View>
-
-        <Botao
-          icone="log-out-outline"
-          rotulo={usuarioAtual?.provedor === 'demo' ? 'Sair do modo visitante' : 'Sair da conta'}
-          variante="secundario"
-          onPress={() => void sair()}
-        />
       </Cartao>
 
-      {/* Integrações e Lembretes */}
-      <Cartao>
-        <ThemedText type="smallBold">Integrações e lembretes</ThemedText>
-        <View style={styles.resumoLista}>
-          <ThemedText type="small" themeColor="textSecondary">
-            • Spotify: {spotifyConectado ? 'Conta conectada' : 'Por link padrão / desconectado'}
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            • Moodle / Classroom:{' '}
-            {integracoes.moodleIcalUrl ? 'Calendário .ics salvo' : 'Não configurado'}
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            • Resumo por e-mail:{' '}
-            {integracoes.emailResumo.ativo
-              ? `Ativo (${integracoes.emailResumo.horario})`
-              : 'Desativado'}
-          </ThemedText>
-        </View>
+      <GrupoLista titulo="Conta e nuvem">
+        <LinhaGrupo
+          icone={supabaseConfigurado ? 'cloud-done-outline' : 'phone-portrait-outline'}
+          corIcone={supabaseConfigurado ? tema.corpo : tema.textSecondary}
+          titulo="Sincronização"
+          valorDireita={supabaseConfigurado ? 'Nuvem ativa' : 'Local'}
+        />
+        <LinhaGrupo
+          icone="log-out-outline"
+          titulo={usuarioAtual?.provedor === 'demo' ? 'Sair do modo visitante' : 'Sair da conta'}
+          onPress={confirmarSair}
+          semDivisor
+        />
+      </GrupoLista>
 
-        <Botao
-          icone="sync-outline"
-          rotulo="Gerenciar Spotify, Moodle e E-mail"
+      <GrupoLista titulo="Integrações e lembretes">
+        <LinhaGrupo
+          icone="musical-notes-outline"
+          titulo="Spotify, Moodle e E-mail"
+          subtitulo={
+            spotifyConectado
+              ? 'Spotify conectado'
+              : integracoes.moodleIcalUrl
+                ? 'Moodle configurado'
+                : 'Configurar integrações'
+          }
           onPress={() => router.push('/integracoes')}
         />
-        <Botao
+        <LinhaGrupo
           icone="notifications-outline"
-          rotulo="Ativar lembrete de fim de expediente"
-          variante="secundario"
+          titulo="Lembrete de fim de expediente"
+          valorDireita={janelas[0]?.fim ?? '18:00'}
           onPress={() => void testarNotificacao()}
+          semDivisor
         />
-      </Cartao>
+      </GrupoLista>
 
-      {/* Rotina e Cadastro Inicial */}
-      <Cartao>
-        <ThemedText type="smallBold">Rotina e cadastro inicial</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          {janelas.length} dia(s) de trabalho · {treinos.length} treino(s) · {materias.length}{' '}
-          matéria(s) · {entregas.length} entrega(s) · {preferencias.length} preferência(s)
-        </ThemedText>
-        <Botao
+      <GrupoLista titulo="Rotina">
+        <LinhaGrupo
           icone="list-outline"
-          rotulo="Refazer cadastro inicial"
-          variante="secundario"
+          titulo="Refazer cadastro inicial"
+          valorDireita={`${treinos.length}T · ${materias.length}M`}
           onPress={() => router.push('/cadastro-inicial')}
         />
-        <Botao
+        <LinhaGrupo
           icone="trash-outline"
-          rotulo="Limpar dados da rotina"
-          variante="ghost"
+          titulo="Limpar dados da rotina"
+          destrutivo
           onPress={confirmarLimparRotina}
+          semDivisor
         />
-      </Cartao>
+      </GrupoLista>
 
-      {/* Privacidade e LGPD */}
-      <Cartao corBordaLateral={tema.foco}>
-        <ThemedText type="smallBold">Privacidade e LGPD (Lei nº 13.709/2018)</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          {consentimento?.aceito
-            ? `Termos aceitos em ${new Date(consentimento.aceitoEm).toLocaleDateString('pt-BR')} · versão ${consentimento.versao}`
-            : 'Consentimento ainda não registrado neste aparelho.'}
-        </ThemedText>
-
-        <Pressable onPress={() => void alternarIa()} style={styles.linhaToggle}>
-          <View style={styles.flex1}>
-            <ThemedText type="smallBold">Autorizar assistente Gemini IA</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {autorizouIa
-                ? 'Envia seu contexto ao Gemini para responder dúvidas e criar playlists.'
-                : 'Desligado: o chat funciona apenas com interpretação local offline.'}
-            </ThemedText>
-          </View>
-          <Ionicons
-            name={autorizouIa ? 'toggle' : 'toggle-outline'}
-            size={34}
-            color={autorizouIa ? tema.corpo : tema.textSecondary}
-          />
-        </Pressable>
-
-        <Botao
+      <GrupoLista titulo="Privacidade e LGPD">
+        <LinhaGrupo
+          icone="sparkles-outline"
+          titulo="Assistente Gemini IA"
+          subtitulo={autorizouIa ? 'Contexto autorizado' : 'Somente modo local'}
+          direita={
+            <Switch
+              value={autorizouIa}
+              onValueChange={(v) => void alternarIa(v)}
+              trackColor={{ false: tema.backgroundSelected, true: tema.accent }}
+              thumbColor={tema.onAccent}
+            />
+          }
+        />
+        <LinhaGrupo
           icone="document-text-outline"
-          rotulo="Ver Termos de Uso e Política LGPD"
-          variante="secundario"
+          titulo="Termos de Uso e Política LGPD"
+          valorDireita={consentimento?.aceito ? consentimento.versao : 'Pendente'}
           onPress={() => setModalLgpdAberto(true)}
         />
-        <Botao
+        <LinhaGrupo
           icone="download-outline"
-          rotulo="Exportar meus dados (JSON)"
-          variante="secundario"
+          titulo="Exportar meus dados (JSON)"
           onPress={() => void exportarDados()}
         />
-        <Botao
+        <LinhaGrupo
           icone="shield-outline"
-          rotulo="Revogar consentimento e sair"
-          variante="ghost"
+          titulo="Revogar consentimento e sair"
+          destrutivo
           onPress={confirmarRevogarESair}
+          semDivisor
         />
-      </Cartao>
+      </GrupoLista>
+
+      {feedback ? <StatusBanner tipo={feedback.tipo} mensagem={feedback.msg} /> : null}
 
       <ModalLgpd
         visivel={modalLgpdAberto}
@@ -322,7 +312,7 @@ export default function ConfiguracoesScreen() {
                 void salvarConsentimentoLgpd(autorizouIa).then((c) => {
                   setConsentimento(c);
                   setModalLgpdAberto(false);
-                  setStatusAcao('✓ Consentimento LGPD registrado.');
+                  setFeedback({ tipo: 'sucesso', msg: 'Consentimento LGPD registrado.' });
                 });
               }
         }
@@ -333,10 +323,12 @@ export default function ConfiguracoesScreen() {
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  linhaTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
-  linhaInfo: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  selo: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  perfilLinha: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    minHeight: 48,
+  },
+  selo: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill },
   seloTexto: { fontSize: 12, fontWeight: '600' },
-  resumoLista: { gap: 4 },
-  linhaToggle: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, paddingVertical: 4 },
 });
