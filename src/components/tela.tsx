@@ -9,18 +9,26 @@ import { useTheme } from '@/hooks/use-theme';
 type Props = {
   titulo: string;
   subtitulo?: string;
+  acaoDireita?: ReactNode;
   children?: ReactNode;
 };
 
-/** Estrutura padrão das telas: área segura + rolagem + cabeçalho */
-export function Tela({ titulo, subtitulo, children }: Props) {
+/** Estrutura padrão das telas: fundo escuro calmo + cabeçalho compacto */
+export function Tela({ titulo, subtitulo, acaoDireita, children }: Props) {
   const tema = useTheme();
   return (
     <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.conteudo}>
+      <ScrollView contentContainerStyle={styles.conteudo} showsVerticalScrollIndicator={false}>
         <View style={styles.cabecalho}>
-          <ThemedText style={styles.titulo}>{titulo}</ThemedText>
-          {subtitulo ? <ThemedText themeColor="textSecondary">{subtitulo}</ThemedText> : null}
+          <View style={styles.linhaTopo}>
+            <ThemedText style={styles.titulo}>{titulo}</ThemedText>
+            {acaoDireita}
+          </View>
+          {subtitulo ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {subtitulo}
+            </ThemedText>
+          ) : null}
         </View>
         {children}
       </ScrollView>
@@ -31,7 +39,7 @@ export function Tela({ titulo, subtitulo, children }: Props) {
 const styles = StyleSheet.create({
   raiz: { flex: 1 },
   conteudo: {
-    paddingHorizontal: Spacing.four,
+    paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
     paddingBottom: BottomTabInset + Spacing.five,
     gap: Spacing.three,
@@ -39,6 +47,7 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
     alignSelf: 'center',
   },
-  cabecalho: { gap: Spacing.one, marginBottom: Spacing.two },
-  titulo: { fontSize: 30, lineHeight: 36, fontWeight: 700 },
+  cabecalho: { gap: 2, marginBottom: Spacing.one },
+  linhaTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  titulo: { fontSize: 28, lineHeight: 34, fontWeight: 700, letterSpacing: -0.4 },
 });

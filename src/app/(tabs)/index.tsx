@@ -1,29 +1,33 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { Botao, Cartao, EstadoVazio } from '@/components/cartao';
+import { Botao, Cartao, EstadoVazio, type NomeIcone } from '@/components/cartao';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { dataLocalISO, formatarJanelaTrabalho, resumoModo } from '@/lib/motor';
+import { dataLocalISO, formatarJanelaTrabalho } from '@/lib/motor';
 import { useRotina } from '@/stores/rotina';
 import {
-  ROTULO_ENERGIA,
   ROTULO_MODO,
   type Bloco,
   type NivelEnergia,
   type TipoBloco,
 } from '@/types/dominio';
 
-const ENERGIAS: NivelEnergia[] = ['alta', 'media', 'baixa'];
+const OPCOES_ENERGIA: { nivel: NivelEnergia; rotulo: string; icone: NomeIcone }[] = [
+  { nivel: 'alta', rotulo: 'Alta', icone: 'flash-outline' },
+  { nivel: 'media', rotulo: 'Média', icone: 'partly-sunny-outline' },
+  { nivel: 'baixa', rotulo: 'Baixa', icone: 'battery-half-outline' },
+];
 
-const ICONE_TIPO: Record<TipoBloco, string> = {
-  treino: '💪',
-  estudo: '📚',
-  entrega: '📌',
-  descanso: '🌿',
+const ICONE_TIPO: Record<TipoBloco, NomeIcone> = {
+  treino: 'barbell-outline',
+  estudo: 'book-outline',
+  entrega: 'flag-outline',
+  descanso: 'leaf-outline',
 };
 
 function saudacao() {
@@ -70,128 +74,141 @@ export default function HojeScreen() {
     baixa: tema.energiaBaixa,
   };
 
-  const corModo = {
-    padrao: tema.energiaAlta,
-    reduzido: tema.energiaMedia,
-    sobrevivencia: tema.energiaBaixa,
+  const corTipo: Record<TipoBloco, string> = {
+    treino: tema.corpo,
+    estudo: tema.foco,
+    entrega: tema.consistencia,
+    descanso: tema.corpo,
   };
 
   const dataHoje = new Date().toLocaleDateString('pt-BR', {
     weekday: 'long',
     day: 'numeric',
-    month: 'long',
+    month: 'short',
   });
 
-  const semBase = janelas.length === 0 && treinos.length === 0 && materias.length === 0 && entregas.length === 0;
+  const semBase =
+    janelas.length === 0 && treinos.length === 0 && materias.length === 0 && entregas.length === 0;
 
   return (
-    <Tela titulo={saudacao()} subtitulo={dataHoje}>
-      {/* Resumo do trabalho + Modo do dia */}
+    <Tela
+      titulo={saudacao()}
+      subtitulo={dataHoje}
+      acaoDireita={
+        <View style={[styles.seloModo, { backgroundColor: tema.accentSoft }]}>
+          <ThemedText style={[styles.seloModoTexto, { color: tema.accent }]}>
+            {ROTULO_MODO[modo]}
+          </ThemedText>
+        </View>
+      }>
+      {/* Painel compacto de Trabalho + Energia */}
       <Cartao>
         <View style={styles.linhaTopo}>
-          <View style={styles.flex1}>
+          <View style={styles.linhaIcone}>
+            <Ionicons name="briefcase-outline" size={16} color={tema.textSecondary} />
             <ThemedText type="small" themeColor="textSecondary">
               {formatarJanelaTrabalho(janelaHoje)}
             </ThemedText>
-            <ThemedText type="smallBold">Modo {ROTULO_MODO[modo]}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {resumoModo(modo)}
-            </ThemedText>
           </View>
-          <View style={[styles.seloModo, { backgroundColor: corModo[modo] }]}>
-            <ThemedText type="smallBold" style={{ color: '#FFFFFF' }}>
-              {ROTULO_MODO[modo]}
+          {janelaHoje && !jaEncerrouExpediente ? (
+            <Pressable
+              onPress={() => setRitualAberto((a) => !a)}
+              style={[styles.pillPequena, { backgroundColor: tema.backgroundSelected }]}>
+              <ThemedText style={styles.pillTexto}>
+                {ritualAberto ? 'Fechar' : 'Saí do trabalho'}
+              </ThemedText>
+            </Pressable>
+          ) : jaEncerrouExpediente ? (
+            <ThemedText style={[styles.pillTexto, { color: tema.corpo }]}>
+              ✓ Encerrado{diaAtual?.expediente_fim_real ? ` ${diaAtual.expediente_fim_real}` : ''}
             </ThemedText>
-          </View>
+          ) : null}
         </View>
-
-        {janelaHoje && !jaEncerrouExpediente ? (
-          <Botao
-            rotulo={ritualAberto ? 'Fechar ritual' : '🌇 Saí do trabalho'}
-            variante="secundario"
-            onPress={() => setRitualAberto((a) => !a)}
-          />
-        ) : jaEncerrouExpediente ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            🌇 Expediente encerrado hoje
-            {diaAtual?.expediente_fim_real ? ` às ${diaAtual.expediente_fim_real}` : ''} · plano noturno ajustado.
-          </ThemedText>
-        ) : null}
 
         {ritualAberto ? (
           <View style={[styles.ritualBox, { backgroundColor: tema.background }]}>
-            <ThemedText type="smallBold">Ritual de fim de expediente</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              Como você está saindo hoje? O plano da noite se ajusta na hora:
-            </ThemedText>
-            <View style={styles.linha}>
-              {ENERGIAS.map((nivel) => (
+            <ThemedText type="smallBold">Como está saindo hoje?</ThemedText>
+            <View style={styles.linhaSegmento}>
+              {OPCOES_ENERGIA.map((op) => (
                 <Pressable
-                  key={nivel}
+                  key={op.nivel}
                   onPress={() => {
-                    registrarFimExpediente(nivel);
+                    registrarFimExpediente(op.nivel);
                     setRitualAberto(false);
                   }}
-                  style={[styles.chip, { backgroundColor: corEnergia[nivel] }]}>
-                  <ThemedText type="small" style={{ color: '#FFFFFF' }}>
-                    {ROTULO_ENERGIA[nivel]}
-                  </ThemedText>
+                  style={[styles.segEnergia, { backgroundColor: tema.backgroundSelected }]}>
+                  <Ionicons name={op.icone} size={15} color={corEnergia[op.nivel]} />
+                  <ThemedText type="small">{op.rotulo}</ThemedText>
                 </Pressable>
               ))}
             </View>
           </View>
-        ) : null}
+        ) : (
+          <View style={styles.linhaSegmento}>
+            {OPCOES_ENERGIA.map((op) => {
+              const ativo = energia === op.nivel;
+              const cor = corEnergia[op.nivel];
+              return (
+                <Pressable
+                  key={op.nivel}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: ativo }}
+                  onPress={() => recalcularDiaHoje({ energia: op.nivel })}
+                  style={[
+                    styles.segEnergia,
+                    {
+                      backgroundColor: ativo ? tema.backgroundSelected : tema.background,
+                      borderColor: ativo ? cor : tema.border,
+                      borderWidth: 1,
+                    },
+                  ]}>
+                  <Ionicons name={op.icone} size={15} color={ativo ? cor : tema.textSecondary} />
+                  <ThemedText
+                    type="small"
+                    style={{ color: ativo ? tema.text : tema.textSecondary }}>
+                    {op.rotulo}
+                  </ThemedText>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
       </Cartao>
 
-      {/* Seletor rápido de Energia */}
-      <Cartao>
-        <ThemedText type="smallBold">Como está sua energia agora?</ThemedText>
-        <View style={styles.linha}>
-          {ENERGIAS.map((nivel) => {
-            const ativo = energia === nivel;
-            return (
-              <Pressable
-                key={nivel}
-                accessibilityRole="button"
-                accessibilityState={{ selected: ativo }}
-                onPress={() => recalcularDiaHoje({ energia: nivel })}
-                style={[
-                  styles.chip,
-                  { backgroundColor: ativo ? corEnergia[nivel] : tema.backgroundSelected },
-                ]}>
-                <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
-                  {ROTULO_ENERGIA[nivel]}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </Cartao>
-
-      {/* Lista de blocos do dia */}
+      {/* Blocos do dia */}
       {semBase ? (
         <Cartao>
           <EstadoVazio
-            emoji="🗓️"
-            titulo="Sua rotina base ainda está vazia"
-            texto="Cadastre seu horário de trabalho, treinos e matérias na aba Semana ou carregue um exemplo para testar agora."
+            icone="calendar-outline"
+            titulo="Monte sua rotina"
+            texto="Carregue um exemplo rápido ou configure na aba Semana."
           />
-          <View style={styles.acoesVazio}>
-            <Botao rotulo="Carregar rotina de exemplo" onPress={carregarExemplo} />
-            <Botao rotulo="Ir para Minha semana" variante="secundario" onPress={() => router.push('/semana')} />
+          <View style={styles.linhaAcoesRodape}>
+            <View style={styles.flex1}>
+              <Botao icone="sparkles-outline" rotulo="Exemplo" onPress={carregarExemplo} />
+            </View>
+            <View style={styles.flex1}>
+              <Botao
+                icone="calendar-outline"
+                rotulo="Semana"
+                variante="secundario"
+                onPress={() => router.push('/semana')}
+              />
+            </View>
           </View>
         </Cartao>
       ) : blocos.length === 0 ? (
         <EstadoVazio
-          emoji="✨"
-          titulo="Nenhum bloco pendente para hoje"
-          texto="Adicione um treino para este dia da semana ou matérias na aba Semana."
+          icone="checkmark-done-outline"
+          titulo="Tudo livre hoje"
+          texto="Sem blocos pendentes para este dia."
         />
       ) : (
         blocos.map((bloco) => (
           <CardBloco
             key={bloco.id}
             bloco={bloco}
+            corLateral={corTipo[bloco.tipo]}
             onFocar={() => router.push({ pathname: '/foco', params: { blocoId: bloco.id } })}
             onConcluir={() => concluirBloco(bloco.id)}
             onDesfazer={() => desfazerBloco(bloco.id)}
@@ -202,21 +219,27 @@ export default function HojeScreen() {
         ))
       )}
 
-      {/* Ações de emergência / descanso */}
+      {/* Ações rápidas do dia */}
       {!semBase && !diaAtual?.descanso_planejado ? (
-        <View style={styles.acoesVazio}>
+        <View style={styles.linhaAcoesRodape}>
           {modo !== 'sobrevivencia' ? (
-            <Botao
-              rotulo="🌪️ Dia caótico (reduzir para 1 micro-passo)"
-              variante="secundario"
-              onPress={ativarDiaCaotico}
-            />
+            <View style={styles.flex1}>
+              <Botao
+                icone="thunderstorm-outline"
+                rotulo="Dia caótico"
+                variante="secundario"
+                onPress={ativarDiaCaotico}
+              />
+            </View>
           ) : null}
-          <Botao
-            rotulo="🌿 Marcar hoje como Descanso Planejado"
-            variante="secundario"
-            onPress={ativarDescansoPlanejado}
-          />
+          <View style={styles.flex1}>
+            <Botao
+              icone="leaf-outline"
+              rotulo="Descanso"
+              variante="secundario"
+              onPress={ativarDescansoPlanejado}
+            />
+          </View>
         </View>
       ) : null}
     </Tela>
@@ -225,6 +248,7 @@ export default function HojeScreen() {
 
 function CardBloco({
   bloco,
+  corLateral,
   onFocar,
   onConcluir,
   onDesfazer,
@@ -233,6 +257,7 @@ function CardBloco({
   onMover,
 }: {
   bloco: Bloco;
+  corLateral: string;
   onFocar: () => void;
   onConcluir: () => void;
   onDesfazer: () => void;
@@ -246,48 +271,58 @@ function CardBloco({
   const duracaoExpress = Math.max(10, Math.min(25, Math.round(bloco.duracao_min / 2)));
 
   return (
-    <Cartao style={concluido || movido ? { opacity: 0.65 } : undefined}>
+    <Cartao corBordaLateral={corLateral} style={concluido || movido ? { opacity: 0.6 } : undefined}>
       <View style={styles.linhaTopo}>
         <View style={styles.flex1}>
-          <ThemedText type="small" themeColor="textSecondary">
-            {ICONE_TIPO[bloco.tipo]} {bloco.inicio ? `${bloco.inicio} · ` : ''}
-            {bloco.duracao_min > 0 ? `${bloco.duracao_min} min` : 'Dia livre'}
-            {bloco.versao !== 'completa' ? ` · ${bloco.versao}` : ''}
-          </ThemedText>
+          <View style={styles.linhaIcone}>
+            <Ionicons name={ICONE_TIPO[bloco.tipo]} size={14} color={corLateral} />
+            <ThemedText type="small" themeColor="textSecondary">
+              {bloco.inicio ? `${bloco.inicio} · ` : ''}
+              {bloco.duracao_min > 0 ? `${bloco.duracao_min} min` : 'Livre'}
+              {bloco.versao !== 'completa' ? ` · ${bloco.versao}` : ''}
+            </ThemedText>
+          </View>
           <ThemedText
-            type="default"
-            style={[{ fontWeight: 700 }, concluido ? { textDecorationLine: 'line-through' } : undefined]}>
+            style={[
+              styles.tituloBloco,
+              concluido ? { textDecorationLine: 'line-through' } : undefined,
+            ]}>
             {bloco.titulo}
           </ThemedText>
           {bloco.nota ? (
             <ThemedText type="small" themeColor="textSecondary">
-              Nota: {bloco.nota}
+              {bloco.nota}
             </ThemedText>
           ) : null}
         </View>
-        {concluido ? <ThemedText type="smallBold">✓ Feito</ThemedText> : null}
-        {movido ? <ThemedText type="small">Adiado</ThemedText> : null}
-        {(concluido || movido) && bloco.tipo !== 'descanso' ? (
-          <AcaoRapida rotulo="Desfazer" onPress={onDesfazer} cor={tema.backgroundSelected} />
+
+        {concluido || movido ? (
+          <Pressable
+            onPress={bloco.tipo !== 'descanso' ? onDesfazer : undefined}
+            style={[styles.pillPequena, { backgroundColor: tema.backgroundSelected }]}>
+            <ThemedText style={styles.pillTexto}>
+              {concluido ? (bloco.tipo === 'descanso' ? '✓ Feito' : 'Desfazer') : 'Desfazer'}
+            </ThemedText>
+          </Pressable>
         ) : null}
       </View>
 
       {bloco.status === 'pendente' ? (
         <View style={styles.acoesBloco}>
-          <Botao rotulo="Iniciar foco" onPress={onFocar} />
+          <Botao icone="play" rotulo="Iniciar foco" onPress={onFocar} />
           <View style={styles.linhaAcoes}>
-            <AcaoRapida rotulo="✓ Concluir" onPress={onConcluir} cor={tema.backgroundSelected} />
+            <AcaoCompacta icone="checkmark" rotulo="Feito" onPress={onConcluir} />
             {bloco.versao === 'completa' ? (
-              <AcaoRapida
-                rotulo={`⚡ Reduzir (${duracaoExpress} min)`}
+              <AcaoCompacta
+                icone="flash-outline"
+                rotulo={`${duracaoExpress}m`}
                 onPress={onReduzir}
-                cor={tema.backgroundSelected}
               />
             ) : null}
             {bloco.versao !== 'micro' ? (
-              <AcaoRapida rotulo="🌱 5 min" onPress={onMicro} cor={tema.backgroundSelected} />
+              <AcaoCompacta icone="leaf-outline" rotulo="5m" onPress={onMicro} />
             ) : null}
-            <AcaoRapida rotulo="↻ Mover" onPress={onMover} cor={tema.backgroundSelected} />
+            <AcaoCompacta icone="arrow-redo-outline" rotulo="Adiar" onPress={onMover} />
           </View>
         </View>
       ) : null}
@@ -295,25 +330,62 @@ function CardBloco({
   );
 }
 
-function AcaoRapida({ rotulo, onPress, cor }: { rotulo: string; onPress: () => void; cor: string }) {
+function AcaoCompacta({
+  icone,
+  rotulo,
+  onPress,
+}: {
+  icone: NomeIcone;
+  rotulo: string;
+  onPress: () => void;
+}) {
+  const tema = useTheme();
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [styles.acaoRapida, { backgroundColor: cor }, pressed && { opacity: 0.7 }]}>
-      <ThemedText type="small">{rotulo}</ThemedText>
+      style={({ pressed }) => [
+        styles.acaoCompacta,
+        { backgroundColor: tema.backgroundSelected, borderColor: tema.border },
+        pressed && { opacity: 0.7 },
+      ]}>
+      <Ionicons name={icone} size={14} color={tema.textSecondary} />
+      <ThemedText style={[styles.acaoTexto, { color: tema.text }]}>{rotulo}</ThemedText>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  linha: { flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' },
-  linhaTopo: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
-  flex1: { flex: 1, gap: 2 },
-  chip: { borderRadius: Spacing.five, paddingVertical: Spacing.two, paddingHorizontal: Spacing.three },
-  seloModo: { borderRadius: Spacing.five, paddingVertical: 4, paddingHorizontal: 10 },
-  ritualBox: { borderRadius: Spacing.three, padding: Spacing.three, gap: Spacing.two },
-  acoesVazio: { gap: Spacing.two },
+  seloModo: { borderRadius: 20, paddingVertical: 5, paddingHorizontal: 12 },
+  seloModoTexto: { fontSize: 12, fontWeight: '700' },
+  linhaTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  linhaIcone: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  flex1: { flex: 1, gap: 3 },
+  pillPequena: { borderRadius: 20, paddingVertical: 4, paddingHorizontal: 10 },
+  pillTexto: { fontSize: 12, fontWeight: '600' },
+  ritualBox: { borderRadius: 12, padding: Spacing.two, gap: Spacing.two },
+  linhaSegmento: { flexDirection: 'row', gap: Spacing.two },
+  segEnergia: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 9,
+    borderRadius: 10,
+  },
+  tituloBloco: { fontSize: 17, lineHeight: 22, fontWeight: '700' },
   acoesBloco: { gap: Spacing.two, marginTop: Spacing.one },
-  linhaAcoes: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  acaoRapida: { borderRadius: Spacing.three, paddingVertical: 8, paddingHorizontal: 12 },
+  linhaAcoes: { flexDirection: 'row', gap: Spacing.two },
+  acaoCompacta: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  acaoTexto: { fontSize: 12, fontWeight: '600' },
+  linhaAcoesRodape: { flexDirection: 'row', gap: Spacing.two },
 });

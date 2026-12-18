@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
@@ -28,6 +29,7 @@ export default function IntegracoesScreen() {
   const { integracoes, diaAtual, janelas, eventosXp, atualizarIntegracoes, importarEntregasIcal } =
     useRotina();
 
+  const [abaInt, setAbaInt] = useState<'estudos' | 'spotify' | 'email'>('estudos');
   const [icalUrl, setIcalUrl] = useState(integracoes.moodleIcalUrl);
   const [icalTexto, setIcalTexto] = useState('');
   const [mostrarColarIcal, setMostrarColarIcal] = useState(false);
@@ -57,7 +59,7 @@ export default function IntegracoesScreen() {
     {
       backgroundColor: tema.background,
       color: tema.text,
-      borderColor: tema.backgroundSelected,
+      borderColor: tema.border,
     },
   ];
 
@@ -212,9 +214,47 @@ export default function IntegracoesScreen() {
   const blocosHoje = diaAtual?.blocos ?? [];
 
   return (
-    <Tela titulo="Integrações" subtitulo="Moodle, Classroom, Spotify e resumo por e-mail">
+    <Tela
+      titulo="Integrações"
+      subtitulo="Moodle, Classroom, Spotify e e-mail"
+      acaoDireita={
+        <Pressable onPress={() => router.back()} hitSlop={8}>
+          <Ionicons name="close" size={24} color={tema.textSecondary} />
+        </Pressable>
+      }>
+      <View
+        style={[
+          styles.segmentos,
+          { backgroundColor: tema.backgroundElement, borderColor: tema.border },
+        ]}>
+        {(
+          [
+            { id: 'estudos', rotulo: 'Estudos' },
+            { id: 'spotify', rotulo: 'Spotify' },
+            { id: 'email', rotulo: 'E-mail' },
+          ] as const
+        ).map((item) => {
+          const ativo = abaInt === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              onPress={() => setAbaInt(item.id)}
+              style={[styles.segItem, ativo && { backgroundColor: tema.accentSoft }]}>
+              <ThemedText
+                style={[
+                  styles.segTexto,
+                  { color: ativo ? tema.text : tema.textSecondary, fontWeight: ativo ? '600' : '500' },
+                ]}>
+                {item.rotulo}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {/* Moodle & Classroom */}
-      <Cartao>
+      {abaInt === 'estudos' ? (
+        <Cartao corBordaLateral={tema.foco}>
         <ThemedText type="smallBold">🎓 Moodle & Google Classroom (.ics)</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
           • Moodle: Calendário → Exportar calendário → Obter URL.{'\n'}• Classroom: abra no Google Agenda → Configurações da agenda da turma → Endereço secreto em iCal (ou baixe o arquivo .ics).
@@ -262,9 +302,11 @@ export default function IntegracoesScreen() {
           </ThemedText>
         ) : null}
       </Cartao>
+      ) : null}
 
       {/* Spotify */}
-      <Cartao>
+      {abaInt === 'spotify' ? (
+        <Cartao corBordaLateral={tema.corpo}>
         <ThemedText type="smallBold">🎵 Spotify (trilha por contexto)</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
           Playlist para Estudo / Entregas:
@@ -387,9 +429,11 @@ export default function IntegracoesScreen() {
           </ThemedText>
         ) : null}
       </Cartao>
+      ) : null}
 
       {/* E-mail diário */}
-      <Cartao>
+      {abaInt === 'email' ? (
+        <Cartao corBordaLateral={tema.accent}>
         <ThemedText type="smallBold">✉️ Resumo diário por e-mail</ThemedText>
         <TextInput
           value={emailDestino}
@@ -475,18 +519,26 @@ export default function IntegracoesScreen() {
           )}
         </View>
       </Cartao>
-
-      <Botao rotulo="Voltar" variante="secundario" onPress={() => router.back()} />
+      ) : null}
     </Tela>
   );
 }
 
 const styles = StyleSheet.create({
+  segmentos: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  segItem: { flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center' },
+  segTexto: { fontSize: 13 },
   input: {
     borderWidth: 1,
-    borderRadius: Spacing.three,
+    borderRadius: 12,
     paddingHorizontal: Spacing.three,
-    paddingVertical: 10,
+    paddingVertical: 11,
     fontSize: 15,
   },
   linha: { flexDirection: 'row', gap: Spacing.two },

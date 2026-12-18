@@ -1,6 +1,7 @@
+import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, View } from 'react-native';
 
-import { Botao, Cartao } from '@/components/cartao';
+import { Botao, Cartao, type NomeIcone } from '@/components/cartao';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -10,16 +11,29 @@ import { dataLocalISO } from '@/lib/motor';
 import { useAuth } from '@/stores/auth';
 import { useRotina } from '@/stores/rotina';
 
-function Barra({ rotulo, cor, pontos }: { rotulo: string; cor: string; pontos: number }) {
+function Barra({
+  icone,
+  rotulo,
+  cor,
+  pontos,
+}: {
+  icone: NomeIcone;
+  rotulo: string;
+  cor: string;
+  pontos: number;
+}) {
   const tema = useTheme();
   const { nivel, progressoPct, paraProximo } = calcularNivel(pontos);
 
   return (
     <View style={styles.barra}>
       <View style={styles.linhaRotulo}>
-        <ThemedText type="smallBold">{rotulo}</ThemedText>
+        <View style={styles.linhaIcone}>
+          <Ionicons name={icone} size={16} color={cor} />
+          <ThemedText type="smallBold">{rotulo}</ThemedText>
+        </View>
         <ThemedText type="small" themeColor="textSecondary">
-          Nível {nivel} · faltam {paraProximo} XP
+          Nv {nivel} · -{paraProximo} XP
         </ThemedText>
       </View>
       <View style={[styles.trilho, { backgroundColor: tema.backgroundSelected }]}>
@@ -43,29 +57,40 @@ export default function ProgressoScreen() {
   const barras = somarBarras(eventosXp);
   const sequencia = calcularSequencia(eventosXp, dataLocalISO());
   const selos = listarSelos(eventosXp, sequencia);
-  const recentes = [...eventosXp].reverse().slice(0, 5);
+  const recentes = [...eventosXp].reverse().slice(0, 4);
 
   return (
-    <Tela titulo="Progresso" subtitulo="Dia cansativo também conta como vitória">
-      <Cartao>
-        <ThemedText type="smallBold">🔥 Sequência ativa</ThemedText>
-        <ThemedText style={styles.numeroSeq}>
-          {sequencia} {sequencia === 1 ? 'dia' : 'dias'}
-        </ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">
-          Só quebra se o dia passar sem nenhuma ação — micro-passo e descanso planejado mantêm o ritmo.
-        </ThemedText>
+    <Tela titulo="Progresso" subtitulo="Constância sem culpa">
+      <Cartao corBordaLateral={tema.consistencia}>
+        <View style={styles.linhaSeq}>
+          <View style={[styles.circuloSeq, { backgroundColor: tema.backgroundSelected }]}>
+            <Ionicons name="flame" size={24} color={tema.consistencia} />
+          </View>
+          <View style={styles.flex1}>
+            <ThemedText style={styles.numeroSeq}>
+              {sequencia} {sequencia === 1 ? 'dia' : 'dias'}
+            </ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              Sequência ativa · micro-passos e descanso mantêm
+            </ThemedText>
+          </View>
+        </View>
       </Cartao>
 
       <Cartao>
-        <Barra rotulo="🧠 Foco" cor={tema.foco} pontos={barras.foco} />
-        <Barra rotulo="💪 Corpo" cor={tema.corpo} pontos={barras.corpo} />
-        <Barra rotulo="🛡️ Consistência" cor={tema.consistencia} pontos={barras.consistencia} />
+        <Barra icone="book-outline" rotulo="Foco" cor={tema.foco} pontos={barras.foco} />
+        <Barra icone="barbell-outline" rotulo="Corpo" cor={tema.corpo} pontos={barras.corpo} />
+        <Barra
+          icone="shield-checkmark-outline"
+          rotulo="Consistência"
+          cor={tema.consistencia}
+          pontos={barras.consistencia}
+        />
       </Cartao>
 
       <Cartao>
-        <ThemedText type="smallBold">🏅 Selos</ThemedText>
-        <View style={styles.listaSelos}>
+        <ThemedText type="smallBold">Conquistas</ThemedText>
+        <View style={styles.gridSelos}>
           {selos.map((s) => (
             <View
               key={s.id}
@@ -73,16 +98,14 @@ export default function ProgressoScreen() {
                 styles.seloItem,
                 {
                   backgroundColor: s.conquistado ? tema.accentSoft : tema.background,
-                  opacity: s.conquistado ? 1 : 0.55,
+                  borderColor: s.conquistado ? tema.accent : tema.border,
+                  opacity: s.conquistado ? 1 : 0.45,
                 },
               ]}>
               <ThemedText style={styles.seloEmoji}>{s.emoji}</ThemedText>
-              <View style={styles.flex1}>
-                <ThemedText type="smallBold">{s.titulo}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">
-                  {s.descricao}
-                </ThemedText>
-              </View>
+              <ThemedText type="smallBold" numberOfLines={1}>
+                {s.titulo}
+              </ThemedText>
             </View>
           ))}
         </View>
@@ -90,13 +113,13 @@ export default function ProgressoScreen() {
 
       {recentes.length > 0 ? (
         <Cartao>
-          <ThemedText type="smallBold">✨ Últimas conquistas</ThemedText>
+          <ThemedText type="smallBold">Atividade recente</ThemedText>
           {recentes.map((ev) => (
             <View key={ev.id} style={styles.linhaRotulo}>
-              <ThemedText type="small" style={styles.flex1}>
+              <ThemedText type="small" themeColor="textSecondary" style={styles.flex1}>
                 {ev.motivo}
               </ThemedText>
-              <ThemedText type="smallBold" themeColor="textSecondary">
+              <ThemedText type="smallBold" style={{ color: tema.corpo }}>
                 +{ev.pontos} XP
               </ThemedText>
             </View>
@@ -105,8 +128,9 @@ export default function ProgressoScreen() {
       ) : null}
 
       <Botao
-        rotulo={modoDemo ? 'Sair do modo demonstração' : 'Sair da conta'}
-        variante="secundario"
+        icone="log-out-outline"
+        rotulo={modoDemo ? 'Sair do modo offline' : 'Sair da conta'}
+        variante="ghost"
         onPress={sair}
       />
     </Tela>
@@ -114,19 +138,30 @@ export default function ProgressoScreen() {
 }
 
 const styles = StyleSheet.create({
-  numeroSeq: { fontSize: 32, lineHeight: 38, fontWeight: 800 },
-  barra: { gap: Spacing.one, marginBottom: Spacing.two },
+  linhaSeq: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
+  circuloSeq: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  numeroSeq: { fontSize: 26, lineHeight: 30, fontWeight: 800 },
+  barra: { gap: 6, marginBottom: Spacing.one },
   linhaRotulo: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.two },
-  trilho: { height: 10, borderRadius: 5, overflow: 'hidden' },
-  preenchimento: { height: '100%', borderRadius: 5 },
-  listaSelos: { gap: Spacing.two },
+  linhaIcone: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  trilho: { height: 8, borderRadius: 4, overflow: 'hidden' },
+  preenchimento: { height: '100%', borderRadius: 4 },
+  gridSelos: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   seloItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three,
-    padding: Spacing.two,
-    borderRadius: Spacing.three,
+    gap: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
   },
-  seloEmoji: { fontSize: 24, lineHeight: 30 },
+  seloEmoji: { fontSize: 16, lineHeight: 20 },
   flex1: { flex: 1 },
 });

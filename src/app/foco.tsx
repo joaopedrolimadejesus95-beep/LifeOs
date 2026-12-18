@@ -1,11 +1,12 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Botao } from '@/components/cartao';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { abrirPlaylistSpotify, extrairRecursoSpotify, playlistParaBloco } from '@/lib/spotify';
 import { controlarPlayerSpotify, tocarPlaylistSpotifyApi } from '@/lib/spotifyAuth';
@@ -106,10 +107,17 @@ export default function FocoScreen() {
       <KeyboardAvoidingView
         style={styles.flex1}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <View style={styles.centro}>
+        <View style={styles.topo}>
+          <Pressable onPress={voltar} hitSlop={8}>
+            <Ionicons name="close" size={24} color={tema.textSecondary} />
+          </Pressable>
           <ThemedText type="small" themeColor="textSecondary">
             {tipoRotulo}
           </ThemedText>
+          <View style={{ width: 24 }} />
+        </View>
+
+        <View style={styles.centro}>
           <ThemedText style={styles.objetivo}>{titulo}</ThemedText>
 
           <View style={[styles.trilho, { backgroundColor: tema.backgroundSelected }]}>
@@ -123,14 +131,14 @@ export default function FocoScreen() {
               ]}
             />
           </View>
-          <ThemedText themeColor="textSecondary">
-            {progresso >= 1 ? 'Bloco concluído 🎉' : `cerca de ${minutosRestantes} min`}
+          <ThemedText type="small" themeColor="textSecondary">
+            {progresso >= 1 ? 'Bloco concluído' : `cerca de ${minutosRestantes} min`}
           </ThemedText>
 
           <TextInput
             value={nota}
             onChangeText={setNota}
-            placeholder="Nota rápida: onde parei ou como foi..."
+            placeholder="Nota rápida: onde parei..."
             placeholderTextColor={tema.textSecondary}
             multiline
             style={[
@@ -138,16 +146,21 @@ export default function FocoScreen() {
               {
                 backgroundColor: tema.backgroundElement,
                 color: tema.text,
-                borderColor: tema.backgroundSelected,
+                borderColor: tema.border,
               },
             ]}
           />
         </View>
 
         <View style={styles.acoes}>
-          <Botao rotulo={rodando ? 'Pausar' : 'Começar'} onPress={() => setRodando((r) => !r)} />
           <Botao
-            rotulo="🎵 Tocar playlist no Spotify"
+            icone={rodando ? 'pause' : 'play'}
+            rotulo={rodando ? 'Pausar' : 'Começar'}
+            onPress={() => setRodando((r) => !r)}
+          />
+          <Botao
+            icone="musical-notes-outline"
+            rotulo="Tocar playlist no Spotify"
             variante="secundario"
             onPress={() => void tocarSpotify()}
           />
@@ -155,14 +168,16 @@ export default function FocoScreen() {
             <View style={styles.linhaPlayer}>
               <View style={styles.flex1}>
                 <Botao
-                  rotulo="⏸ Pausar som"
+                  icone="pause-outline"
+                  rotulo="Pausar som"
                   variante="secundario"
                   onPress={() => void controlarPlayerSpotify('pause')}
                 />
               </View>
               <View style={styles.flex1}>
                 <Botao
-                  rotulo="⏭ Próxima"
+                  icone="play-skip-forward-outline"
+                  rotulo="Próxima"
                   variante="secundario"
                   onPress={() => void controlarPlayerSpotify('next')}
                 />
@@ -170,9 +185,13 @@ export default function FocoScreen() {
             </View>
           ) : null}
           {bloco ? (
-            <Botao rotulo="✓ Concluir bloco" variante="secundario" onPress={finalizarBloco} />
+            <Botao
+              icone="checkmark"
+              rotulo="Concluir bloco"
+              variante="secundario"
+              onPress={finalizarBloco}
+            />
           ) : null}
-          <Botao rotulo="Voltar" variante="secundario" onPress={voltar} />
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -180,17 +199,18 @@ export default function FocoScreen() {
 }
 
 const styles = StyleSheet.create({
-  raiz: { flex: 1, padding: Spacing.four },
-  flex1: { flex: 1, justifyContent: 'space-between' },
+  raiz: { flex: 1, padding: Spacing.four, alignItems: 'center' },
+  flex1: { flex: 1, width: '100%', maxWidth: MaxContentWidth, justifyContent: 'space-between' },
+  topo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   centro: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: Spacing.three },
   objetivo: { fontSize: 26, lineHeight: 32, fontWeight: 700, textAlign: 'center' },
-  trilho: { width: '100%', height: 14, borderRadius: 7, overflow: 'hidden', marginTop: Spacing.two },
-  preenchimento: { height: '100%', borderRadius: 7 },
+  trilho: { width: '100%', height: 10, borderRadius: 5, overflow: 'hidden', marginTop: Spacing.two },
+  preenchimento: { height: '100%', borderRadius: 5 },
   nota: {
     width: '100%',
     minHeight: 72,
     borderWidth: 1,
-    borderRadius: Spacing.three,
+    borderRadius: 14,
     padding: Spacing.three,
     fontSize: 15,
     marginTop: Spacing.three,

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -26,28 +27,22 @@ type Mensagem = {
   autor: 'usuario' | 'assistente';
   texto: string;
   acoes?: AcaoChat[];
-  origem?: 'gemini' | 'local';
   statusAcoes?: 'pendente' | 'confirmado' | 'descartado';
 };
 
 const MENSAGEM_INICIAL: Mensagem = {
   id: 'boas_vindas',
   autor: 'assistente',
-  texto:
-    'Oi! Me conte sua rotina ideal ou o que mudou hoje. Antes de salvar qualquer coisa, eu sempre te mostro um resumo para você confirmar.',
+  texto: 'Diga sua rotina ou o que mudou hoje. Sempre mostro um resumo antes de salvar.',
 };
 
 const SUGESTOES_INICIAIS = [
-  'Trabalho das 8h às 17h, levo 40 min de volta, terça e quinta são pesados',
-  'Quero treinar musculação 4x na semana e estudar Cálculo II e Redes',
+  'Trabalho das 8h às 17h, levo 40 min de volta',
+  'Quero treinar musculação 4x e estudar Cálculo II e Redes',
   'Hoje saio às 19h30 e tô morto',
 ];
 
-const ATALHOS_DIA = [
-  'O que tenho hoje?',
-  'Hoje saio às 19h30 e tô morto',
-  'Dia caótico',
-];
+const ATALHOS_DIA = ['O que tenho hoje?', 'Hoje saio às 19h30 e tô morto', 'Dia caótico'];
 
 export default function ChatScreen() {
   const tema = useTheme();
@@ -82,7 +77,6 @@ export default function ChatScreen() {
           autor: 'assistente',
           texto: resp.respostaTexto,
           acoes: resp.acoes,
-          origem: resp.origem,
           statusAcoes: resp.acoes.length > 0 ? 'pendente' : undefined,
         },
       ]);
@@ -116,29 +110,30 @@ export default function ChatScreen() {
             <ThemedText style={styles.titulo}>Conversar</ThemedText>
             {mensagens.length > 1 ? (
               <Pressable onPress={() => setMensagens([MENSAGEM_INICIAL])} hitSlop={8}>
-                <ThemedText type="small" themeColor="textSecondary">
-                  Limpar
-                </ThemedText>
+                <Ionicons name="refresh-outline" size={20} color={tema.textSecondary} />
               </Pressable>
             ) : null}
           </View>
-          <ThemedText themeColor="textSecondary">
-            Cadastre, consulte ou replaneje sua rotina falando naturalmente
-          </ThemedText>
         </View>
 
-        <ScrollView ref={scrollRef} contentContainerStyle={styles.lista}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.lista}
+          showsVerticalScrollIndicator={false}>
           {mensagens.length === 1 ? (
             <View style={styles.sugestoesBox}>
-              <ThemedText type="small" themeColor="textSecondary">
-                Toque para testar:
-              </ThemedText>
               {atalhos.map((sug) => (
                 <Pressable
                   key={sug}
                   onPress={() => void enviar(sug)}
-                  style={[styles.sugestao, { backgroundColor: tema.backgroundElement }]}>
-                  <ThemedText type="small">“{sug}”</ThemedText>
+                  style={[
+                    styles.sugestao,
+                    { backgroundColor: tema.backgroundElement, borderColor: tema.border },
+                  ]}>
+                  <Ionicons name="sparkles-outline" size={14} color={tema.accent} />
+                  <ThemedText type="small" style={styles.flex1}>
+                    {sug}
+                  </ThemedText>
                 </Pressable>
               ))}
             </View>
@@ -155,6 +150,7 @@ export default function ChatScreen() {
                     styles.bolha,
                     {
                       backgroundColor: ehUsuario ? tema.accent : tema.backgroundElement,
+                      borderColor: ehUsuario ? tema.accent : tema.border,
                     },
                   ]}>
                   <ThemedText style={ehUsuario ? { color: '#FFFFFF' } : undefined}>
@@ -163,7 +159,7 @@ export default function ChatScreen() {
                 </View>
 
                 {msg.acoes && msg.acoes.length > 0 ? (
-                  <Cartao style={styles.cardPreview}>
+                  <Cartao style={styles.cardPreview} corBordaLateral={tema.accent}>
                     {msg.acoes.map((a, idx) => (
                       <ThemedText key={idx} type="small">
                         • {a.resumo}
@@ -174,6 +170,7 @@ export default function ChatScreen() {
                       <View style={styles.linhaConfirmacao}>
                         <View style={styles.flex1}>
                           <Botao
+                            icone="checkmark"
                             rotulo="Confirmar"
                             onPress={() => confirmarAcoes(msg.id, msg.acoes!)}
                           />
@@ -187,10 +184,12 @@ export default function ChatScreen() {
                         </View>
                       </View>
                     ) : (
-                      <ThemedText type="smallBold" themeColor="textSecondary">
-                        {msg.statusAcoes === 'confirmado'
-                          ? '✓ Aplicado na sua rotina'
-                          : 'Descartado'}
+                      <ThemedText
+                        type="smallBold"
+                        style={{
+                          color: msg.statusAcoes === 'confirmado' ? tema.corpo : tema.textSecondary,
+                        }}>
+                        {msg.statusAcoes === 'confirmado' ? '✓ Aplicado' : 'Descartado'}
                       </ThemedText>
                     )}
                   </Cartao>
@@ -201,7 +200,11 @@ export default function ChatScreen() {
 
           {enviando ? (
             <View style={[styles.bolhaWrap, styles.esquerda]}>
-              <View style={[styles.bolha, { backgroundColor: tema.backgroundElement }]}>
+              <View
+                style={[
+                  styles.bolha,
+                  { backgroundColor: tema.backgroundElement, borderColor: tema.border },
+                ]}>
                 <ThemedText themeColor="textSecondary">Pensando...</ThemedText>
               </View>
             </View>
@@ -213,28 +216,26 @@ export default function ChatScreen() {
             styles.barraEntrada,
             {
               backgroundColor: tema.backgroundElement,
-              borderTopColor: tema.backgroundSelected,
+              borderTopColor: tema.border,
             },
           ]}>
           <TextInput
             value={entrada}
             onChangeText={setEntrada}
-            placeholder="Ex.: Hoje saio às 19h30 e tô cansado..."
+            placeholder="Ex.: Hoje saio às 19h30 e tô morto..."
             placeholderTextColor={tema.textSecondary}
             onSubmitEditing={() => void enviar()}
             returnKeyType="send"
             style={[
               styles.input,
-              { backgroundColor: tema.background, color: tema.text },
+              { backgroundColor: tema.background, color: tema.text, borderColor: tema.border },
             ]}
           />
           <Pressable
             onPress={() => void enviar()}
             disabled={enviando}
             style={[styles.btnEnviar, { backgroundColor: tema.accent, opacity: enviando ? 0.6 : 1 }]}>
-            <ThemedText type="smallBold" style={{ color: '#FFFFFF' }}>
-              Enviar
-            </ThemedText>
+            <Ionicons name="arrow-up" size={18} color="#FFFFFF" />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -246,7 +247,7 @@ const styles = StyleSheet.create({
   raiz: { flex: 1 },
   flex1: { flex: 1 },
   cabecalho: {
-    paddingHorizontal: Spacing.four,
+    paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
     paddingBottom: Spacing.two,
     width: '100%',
@@ -254,9 +255,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   linhaCabecalho: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  titulo: { fontSize: 30, lineHeight: 36, fontWeight: 700 },
+  titulo: { fontSize: 28, lineHeight: 34, fontWeight: 700, letterSpacing: -0.4 },
   lista: {
-    paddingHorizontal: Spacing.four,
+    paddingHorizontal: Spacing.three,
     paddingBottom: Spacing.four,
     gap: Spacing.three,
     width: '100%',
@@ -264,15 +265,23 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   sugestoesBox: { gap: Spacing.two },
-  sugestao: { padding: Spacing.three, borderRadius: Spacing.three },
+  sugestao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    padding: Spacing.three,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
   bolhaWrap: { gap: Spacing.two },
   direita: { alignItems: 'flex-end' },
   esquerda: { alignItems: 'flex-start' },
   bolha: {
-    maxWidth: '88%',
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
+    maxWidth: '86%',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+    borderWidth: 1,
   },
   cardPreview: { width: '100%' },
   linhaConfirmacao: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.one },
@@ -287,14 +296,17 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    borderRadius: Spacing.four,
-    paddingHorizontal: Spacing.three,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 15,
   },
   btnEnviar: {
-    borderRadius: Spacing.four,
-    paddingVertical: 10,
-    paddingHorizontal: Spacing.three,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

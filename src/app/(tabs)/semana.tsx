@@ -1,14 +1,32 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native';
 
-import { Botao, Cartao } from '@/components/cartao';
+import { Botao, Cartao, EstadoVazio } from '@/components/cartao';
 import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { agendarRitualFimExpediente } from '@/lib/notificacoes';
 import { useRotina } from '@/stores/rotina';
+
+type AbaSemana = 'trabalho' | 'treinos' | 'estudos' | 'entregas';
+
+const ABAS: { id: AbaSemana; rotulo: string }[] = [
+  { id: 'trabalho', rotulo: 'Trabalho' },
+  { id: 'treinos', rotulo: 'Treinos' },
+  { id: 'estudos', rotulo: 'Estudos' },
+  { id: 'entregas', rotulo: 'Entregas' },
+];
 
 const DIAS_CURTOS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 const DIAS_UTEIS = [
@@ -21,6 +39,9 @@ const DIAS_UTEIS = [
 
 export default function SemanaScreen() {
   const tema = useTheme();
+  const [aba, setAba] = useState<AbaSemana>('trabalho');
+  const [modalAberto, setModalAberto] = useState<AbaSemana | null>(null);
+
   const {
     janelas,
     treinos,
@@ -47,46 +68,67 @@ export default function SemanaScreen() {
   const [diasPesados, setDiasPesados] = useState<number[]>(
     janelas.filter((j) => j.dia_pesado).map((j) => j.dia_semana)
   );
-  const [avisoTrab, setAvisoTrab] = useState<string | null>(null);
 
-  // Novo / editar treino
+  // Treino modal state
   const [editandoTreinoId, setEditandoTreinoId] = useState<string | null>(null);
   const [nomeTreino, setNomeTreino] = useState('');
   const [durCompleta, setDurCompleta] = useState('50');
   const [durExpress, setDurExpress] = useState('20');
   const [diasTreino, setDiasTreino] = useState<number[]>([1, 3, 5]);
 
-  // Nova / editar matéria
+  // Matéria modal state
   const [editandoMateriaId, setEditandoMateriaId] = useState<string | null>(null);
   const [nomeMateria, setNomeMateria] = useState('');
   const [prioridade, setPrioridade] = useState<1 | 2 | 3>(2);
 
-  // Nova entrega
+  // Entrega modal state
   const [tituloEntrega, setTituloEntrega] = useState('');
   const [diasPrazo, setDiasPrazo] = useState('1');
 
   const estiloInput = [
     styles.input,
-    {
-      backgroundColor: tema.background,
-      color: tema.text,
-      borderColor: tema.backgroundSelected,
-    },
+    { backgroundColor: tema.background, color: tema.text, borderColor: tema.border },
   ];
 
   const alternarDia = (lista: number[], setLista: (v: number[]) => void, dia: number) => {
     setLista(lista.includes(dia) ? lista.filter((d) => d !== dia) : [...lista, dia]);
   };
 
+  const abrirModalTrabalho = () => {
+    setInicioTrab(janelaBase?.inicio ?? '09:00');
+    setFimTrab(janelaBase?.fim ?? '18:00');
+    setDeslocamento(String(janelaBase?.deslocamento_min ?? 30));
+    setDiasPesados(janelas.filter((j) => j.dia_pesado).map((j) => j.dia_semana));
+    setModalAberto('trabalho');
+  };
+
   const salvarTrabalho = async () => {
     const desl = Math.max(0, Number(deslocamento) || 0);
-    aplicarHorarioPadraoSemana(inicioTrab.trim() || '09:00', fimTrab.trim() || '18:00', desl, diasPesados);
-    const agendou = await agendarRitualFimExpediente(fimTrab.trim() || '18:00');
-    setAvisoTrab(
-      agendou
-        ? 'Horário salvo e lembrete de fim de expediente ativado.'
-        : 'Horário salvo para segunda a sexta.'
+    aplicarHorarioPadraoSemana(
+      inicioTrab.trim() || '09:00',
+      fimTrab.trim() || '18:00',
+      desl,
+      diasPesados
     );
+    await agendarRitualFimExpediente(fimTrab.trim() || '18:00');
+    setModalAberto(null);
+  };
+
+  const abrirModalTreino = (t?: (typeof treinos)[number]) => {
+    if (t) {
+      setEditandoTreinoId(t.id);
+      setNomeTreino(t.nome);
+      setDurCompleta(String(t.duracao_completa));
+      setDurExpress(String(t.duracao_express));
+      setDiasTreino(t.dias_semana);
+    } else {
+      setEditandoTreinoId(null);
+      setNomeTreino('');
+      setDurCompleta('50');
+      setDurExpress('20');
+      setDiasTreino([1, 3, 5]);
+    }
+    setModalAberto('treinos');
   };
 
   const salvarTreino = () => {
@@ -98,51 +140,40 @@ export default function SemanaScreen() {
       duracao_express: Math.max(5, Number(durExpress) || 20),
       dias_semana: diasTreino.length > 0 ? diasTreino : [1, 3, 5],
     };
-    if (editandoTreinoId) {
-      atualizarTreino(editandoTreinoId, dados);
-      setEditandoTreinoId(null);
-    } else {
-      adicionarTreino(dados);
-    }
-    setNomeTreino('');
-    setDurCompleta('50');
-    setDurExpress('20');
+    if (editandoTreinoId) atualizarTreino(editandoTreinoId, dados);
+    else adicionarTreino(dados);
+    setModalAberto(null);
   };
 
-  const iniciarEdicaoTreino = (t: (typeof treinos)[number]) => {
-    setEditandoTreinoId(t.id);
-    setNomeTreino(t.nome);
-    setDurCompleta(String(t.duracao_completa));
-    setDurExpress(String(t.duracao_express));
-    setDiasTreino(t.dias_semana);
+  const abrirModalMateria = (m?: (typeof materias)[number]) => {
+    if (m) {
+      setEditandoMateriaId(m.id);
+      setNomeMateria(m.nome);
+      setPrioridade(m.prioridade);
+    } else {
+      setEditandoMateriaId(null);
+      setNomeMateria('');
+      setPrioridade(2);
+    }
+    setModalAberto('estudos');
   };
 
   const salvarMateria = () => {
     const nome = nomeMateria.trim();
     if (!nome) return;
-    if (editandoMateriaId) {
-      atualizarMateria(editandoMateriaId, { nome, prioridade });
-      setEditandoMateriaId(null);
-    } else {
-      adicionarMateria({ nome, prioridade });
-    }
-    setNomeMateria('');
-    setPrioridade(2);
+    if (editandoMateriaId) atualizarMateria(editandoMateriaId, { nome, prioridade });
+    else adicionarMateria({ nome, prioridade });
+    setModalAberto(null);
   };
 
-  const iniciarEdicaoMateria = (m: (typeof materias)[number]) => {
-    setEditandoMateriaId(m.id);
-    setNomeMateria(m.nome);
-    setPrioridade(m.prioridade);
-  };
-
-  const criarEntrega = () => {
+  const salvarEntrega = () => {
     const titulo = tituloEntrega.trim();
     if (!titulo) return;
     const dias = Math.max(0, Number(diasPrazo) || 1);
     const prazo = new Date(Date.now() + dias * 24 * 60 * 60 * 1000).toISOString();
     adicionarEntrega({ titulo, prazo, concluida: false });
     setTituloEntrega('');
+    setModalAberto(null);
   };
 
   const confirmarLimparTudo = () => {
@@ -150,352 +181,518 @@ export default function SemanaScreen() {
       limparTudo();
       return;
     }
-    Alert.alert(
-      'Limpar rotina?',
-      'Isso vai apagar seu horário, treinos, matérias e entregas salvos neste aparelho.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Limpar tudo', style: 'destructive', onPress: limparTudo },
-      ]
-    );
+    Alert.alert('Limpar rotina?', 'Isso apaga sua rotina salva neste aparelho.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Limpar tudo', style: 'destructive', onPress: limparTudo },
+    ]);
   };
 
   const vazio = janelas.length === 0 && treinos.length === 0 && materias.length === 0;
+  const diasPesadosAtuais = janelas.filter((j) => j.dia_pesado).map((j) => j.dia_semana);
 
   return (
-    <Tela titulo="Minha semana" subtitulo="Configure uma vez; o dia a dia se adapta">
+    <Tela
+      titulo="Semana"
+      subtitulo="Sua base semanal"
+      acaoDireita={
+        <Pressable
+          onPress={() => router.push('/integracoes')}
+          style={[styles.btnIconeTopo, { backgroundColor: tema.backgroundElement, borderColor: tema.border }]}>
+          <Ionicons name="options-outline" size={20} color={tema.text} />
+        </Pressable>
+      }>
       {vazio ? (
         <Cartao>
-          <ThemedText type="smallBold">Quer testar rápido?</ThemedText>
+          <ThemedText type="smallBold">Comece em 1 toque</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            Preencha um modelo pronto (trabalho 9h–18h, treinos A/B e matérias) ou cadastre abaixo.
+            Carregue um modelo pronto para testar ou configure cada aba abaixo.
           </ThemedText>
-          <Botao rotulo="Carregar rotina de exemplo" onPress={carregarExemplo} />
+          <Botao icone="sparkles-outline" rotulo="Carregar exemplo" onPress={carregarExemplo} />
         </Cartao>
       ) : null}
 
-      {/* Trabalho */}
-      <Cartao>
-        <ThemedText type="smallBold">💼 Trabalho (Seg–Sex)</ThemedText>
-        <View style={styles.linhaInputs}>
-          <View style={styles.campo}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Início
-            </ThemedText>
-            <TextInput
-              value={inicioTrab}
-              onChangeText={setInicioTrab}
-              placeholder="09:00"
-              placeholderTextColor={tema.textSecondary}
-              style={estiloInput}
-            />
-          </View>
-          <View style={styles.campo}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Fim
-            </ThemedText>
-            <TextInput
-              value={fimTrab}
-              onChangeText={setFimTrab}
-              placeholder="18:00"
-              placeholderTextColor={tema.textSecondary}
-              style={estiloInput}
-            />
-          </View>
-          <View style={styles.campo}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Volta (min)
-            </ThemedText>
-            <TextInput
-              value={deslocamento}
-              onChangeText={setDeslocamento}
-              keyboardType="numeric"
-              placeholder="30"
-              placeholderTextColor={tema.textSecondary}
-              style={estiloInput}
-            />
-          </View>
-        </View>
-
-        <ThemedText type="small" themeColor="textSecondary">
-          Dias que costumam ser mais pesados (sugerem Modo Reduzido):
-        </ThemedText>
-        <View style={styles.linhaChips}>
-          {DIAS_UTEIS.map(({ dia, rotulo }) => {
-            const ativo = diasPesados.includes(dia);
-            return (
-              <Pressable
-                key={dia}
-                onPress={() => alternarDia(diasPesados, setDiasPesados, dia)}
-                style={[
-                  styles.chip,
-                  { backgroundColor: ativo ? tema.energiaMedia : tema.backgroundSelected },
-                ]}>
-                <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
-                  {rotulo}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Botao rotulo="Salvar horário de trabalho" onPress={salvarTrabalho} />
-        {avisoTrab ? (
-          <ThemedText type="small" themeColor="textSecondary">
-            {avisoTrab}
-          </ThemedText>
-        ) : null}
-      </Cartao>
-
-      {/* Treinos */}
-      <Cartao>
-        <ThemedText type="smallBold">💪 Treinos (Plano A e Plano B)</ThemedText>
-        {treinos.map((t) => (
-          <View key={t.id} style={[styles.itemLista, { borderColor: tema.backgroundSelected }]}>
-            <View style={styles.flex1}>
-              <ThemedText type="smallBold">{t.nome}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {t.duracao_completa} min (completo) · {t.duracao_express} min (express) ·{' '}
-                {t.dias_semana.map((d) => DIAS_CURTOS[d]).join(' ')}
-              </ThemedText>
-            </View>
-            <Pressable onPress={() => iniciarEdicaoTreino(t)} hitSlop={8}>
-              <ThemedText type="small" themeColor="accent">
-                Editar
-              </ThemedText>
-            </Pressable>
-            <Pressable onPress={() => removerTreino(t.id)} hitSlop={8}>
-              <ThemedText type="small" themeColor="textSecondary">
-                Remover
-              </ThemedText>
-            </Pressable>
-          </View>
-        ))}
-
-        <TextInput
-          value={nomeTreino}
-          onChangeText={setNomeTreino}
-          placeholder="Ex.: Treino A · Superiores"
-          placeholderTextColor={tema.textSecondary}
-          style={estiloInput}
-        />
-        <View style={styles.linhaInputs}>
-          <View style={styles.campo}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Completo (min)
-            </ThemedText>
-            <TextInput
-              value={durCompleta}
-              onChangeText={setDurCompleta}
-              keyboardType="numeric"
-              style={estiloInput}
-            />
-          </View>
-          <View style={styles.campo}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Express (min)
-            </ThemedText>
-            <TextInput
-              value={durExpress}
-              onChangeText={setDurExpress}
-              keyboardType="numeric"
-              style={estiloInput}
-            />
-          </View>
-        </View>
-        <View style={styles.linhaChips}>
-          {DIAS_CURTOS.map((letra, idx) => {
-            const ativo = diasTreino.includes(idx);
-            return (
-              <Pressable
-                key={idx}
-                onPress={() => alternarDia(diasTreino, setDiasTreino, idx)}
-                style={[
-                  styles.chipDia,
-                  { backgroundColor: ativo ? tema.corpo : tema.backgroundSelected },
-                ]}>
-                <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
-                  {letra}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Botao
-          rotulo={editandoTreinoId ? 'Salvar alterações do treino' : 'Adicionar treino'}
-          variante={editandoTreinoId ? 'primario' : 'secundario'}
-          onPress={salvarTreino}
-        />
-        {editandoTreinoId ? (
-          <Botao
-            rotulo="Cancelar edição"
-            variante="secundario"
-            onPress={() => {
-              setEditandoTreinoId(null);
-              setNomeTreino('');
-            }}
-          />
-        ) : null}
-      </Cartao>
-
-      {/* Matérias */}
-      <Cartao>
-        <ThemedText type="smallBold">📚 Matérias de estudo</ThemedText>
-        {materias.map((m) => (
-          <View key={m.id} style={[styles.itemLista, { borderColor: tema.backgroundSelected }]}>
-            <View style={styles.flex1}>
-              <ThemedText type="smallBold">{m.nome}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Prioridade {m.prioridade === 3 ? 'Alta' : m.prioridade === 2 ? 'Média' : 'Baixa'}
-              </ThemedText>
-            </View>
-            <Pressable onPress={() => iniciarEdicaoMateria(m)} hitSlop={8}>
-              <ThemedText type="small" themeColor="accent">
-                Editar
-              </ThemedText>
-            </Pressable>
-            <Pressable onPress={() => removerMateria(m.id)} hitSlop={8}>
-              <ThemedText type="small" themeColor="textSecondary">
-                Remover
-              </ThemedText>
-            </Pressable>
-          </View>
-        ))}
-
-        <TextInput
-          value={nomeMateria}
-          onChangeText={setNomeMateria}
-          placeholder="Ex.: Cálculo II ou Inglês"
-          placeholderTextColor={tema.textSecondary}
-          style={estiloInput}
-        />
-        <View style={styles.linhaChips}>
-          {([1, 2, 3] as const).map((p) => {
-            const ativo = prioridade === p;
-            const rotulo = p === 3 ? 'Alta' : p === 2 ? 'Média' : 'Baixa';
-            return (
-              <Pressable
-                key={p}
-                onPress={() => setPrioridade(p)}
-                style={[
-                  styles.chip,
-                  { backgroundColor: ativo ? tema.foco : tema.backgroundSelected },
-                ]}>
-                <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
-                  Prioridade {rotulo}
-                </ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-        <Botao
-          rotulo={editandoMateriaId ? 'Salvar alterações da matéria' : 'Adicionar matéria'}
-          variante={editandoMateriaId ? 'primario' : 'secundario'}
-          onPress={salvarMateria}
-        />
-        {editandoMateriaId ? (
-          <Botao
-            rotulo="Cancelar edição"
-            variante="secundario"
-            onPress={() => {
-              setEditandoMateriaId(null);
-              setNomeMateria('');
-            }}
-          />
-        ) : null}
-      </Cartao>
-
-      {/* Entregas */}
-      <Cartao>
-        <ThemedText type="smallBold">📌 Próximas entregas</ThemedText>
-        {entregas.map((e) => (
-          <View key={e.id} style={[styles.itemLista, { borderColor: tema.backgroundSelected }]}>
-            <Pressable onPress={() => alternarEntregaConcluida(e.id)} style={styles.flex1}>
+      {/* Segmented Control */}
+      <View
+        style={[
+          styles.segmentos,
+          { backgroundColor: tema.backgroundElement, borderColor: tema.border },
+        ]}>
+        {ABAS.map((item) => {
+          const ativo = aba === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              onPress={() => setAba(item.id)}
+              style={[
+                styles.segItem,
+                ativo && { backgroundColor: tema.accentSoft },
+              ]}>
               <ThemedText
-                type="smallBold"
-                style={e.concluida ? { textDecorationLine: 'line-through', opacity: 0.6 } : undefined}>
-                {e.concluida ? '✓ ' : '○ '}
-                {e.titulo}
-              </ThemedText>
-              {e.prazo ? (
-                <ThemedText type="small" themeColor="textSecondary">
-                  Prazo: {new Date(e.prazo).toLocaleDateString('pt-BR')}
-                </ThemedText>
-              ) : null}
-            </Pressable>
-            <Pressable onPress={() => removerEntrega(e.id)} hitSlop={8}>
-              <ThemedText type="small" themeColor="textSecondary">
-                Remover
+                style={[
+                  styles.segTexto,
+                  { color: ativo ? tema.text : tema.textSecondary, fontWeight: ativo ? '600' : '500' },
+                ]}>
+                {item.rotulo}
               </ThemedText>
             </Pressable>
-          </View>
-        ))}
+          );
+        })}
+      </View>
 
-        <TextInput
-          value={tituloEntrega}
-          onChangeText={setTituloEntrega}
-          placeholder="Ex.: Trabalho de Banco de Dados"
-          placeholderTextColor={tema.textSecondary}
-          style={estiloInput}
-        />
-        <View style={styles.linhaInputs}>
-          <View style={styles.campo}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Prazo rápido:
-            </ThemedText>
-            <View style={styles.linhaChips}>
-              {[
-                { label: 'Hoje', dias: '0' },
-                { label: 'Amanhã', dias: '1' },
-                { label: '3 dias', dias: '3' },
-                { label: '7 dias', dias: '7' },
-              ].map((op) => {
-                const ativo = diasPrazo === op.dias;
-                return (
-                  <Pressable
-                    key={op.dias}
-                    onPress={() => setDiasPrazo(op.dias)}
-                    style={[
-                      styles.chip,
-                      { backgroundColor: ativo ? tema.accent : tema.backgroundSelected },
-                    ]}>
-                    <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
-                      {op.label}
+      {/* ABA TRABALHO */}
+      {aba === 'trabalho' ? (
+        <>
+          {janelaBase ? (
+            <Cartao corBordaLateral={tema.accent}>
+              <View style={styles.linhaTopo}>
+                <View style={styles.flex1}>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    EXPEDIENTE SEG–SEX
+                  </ThemedText>
+                  <ThemedText style={styles.valorGrande}>
+                    {janelaBase.inicio} – {janelaBase.fim}
+                  </ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    +{janelaBase.deslocamento_min} min de volta
+                  </ThemedText>
+                </View>
+                <Pressable onPress={abrirModalTrabalho} hitSlop={8}>
+                  <Ionicons name="create-outline" size={20} color={tema.accent} />
+                </Pressable>
+              </View>
+              {diasPesadosAtuais.length > 0 ? (
+                <View style={styles.linhaChips}>
+                  {diasPesadosAtuais.map((d) => (
+                    <View key={d} style={[styles.badge, { backgroundColor: tema.backgroundSelected }]}>
+                      <ThemedText style={[styles.badgeTexto, { color: tema.energiaMedia }]}>
+                        {DIAS_UTEIS.find((u) => u.dia === d)?.rotulo} pesado
+                      </ThemedText>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </Cartao>
+          ) : (
+            <EstadoVazio
+              icone="briefcase-outline"
+              titulo="Sem horário cadastrado"
+              texto="Defina seu expediente para o app encaixar treinos e estudos nas janelas livres."
+            />
+          )}
+          <Botao
+            icone={janelaBase ? 'create-outline' : 'add-outline'}
+            rotulo={janelaBase ? 'Ajustar horário' : 'Definir horário de trabalho'}
+            onPress={abrirModalTrabalho}
+          />
+        </>
+      ) : null}
+
+      {/* ABA TREINOS */}
+      {aba === 'treinos' ? (
+        <>
+          {treinos.length === 0 ? (
+            <EstadoVazio
+              icone="barbell-outline"
+              titulo="Nenhum treino"
+              texto="Cadastre seus treinos com duração completa e versão express."
+            />
+          ) : (
+            treinos.map((t) => (
+              <Cartao key={t.id} corBordaLateral={tema.corpo}>
+                <View style={styles.linhaTopo}>
+                  <View style={styles.flex1}>
+                    <ThemedText type="smallBold">{t.nome}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {t.duracao_completa} min · express {t.duracao_express} min ·{' '}
+                      {t.dias_semana.map((d) => DIAS_CURTOS[d]).join(' ')}
                     </ThemedText>
+                  </View>
+                  <View style={styles.acoesItem}>
+                    <Pressable onPress={() => abrirModalTreino(t)} hitSlop={8}>
+                      <Ionicons name="create-outline" size={19} color={tema.accent} />
+                    </Pressable>
+                    <Pressable onPress={() => removerTreino(t.id)} hitSlop={8}>
+                      <Ionicons name="trash-outline" size={19} color={tema.textSecondary} />
+                    </Pressable>
+                  </View>
+                </View>
+              </Cartao>
+            ))
+          )}
+          <Botao icone="add-outline" rotulo="Novo treino" onPress={() => abrirModalTreino()} />
+        </>
+      ) : null}
+
+      {/* ABA ESTUDOS */}
+      {aba === 'estudos' ? (
+        <>
+          {materias.length === 0 ? (
+            <EstadoVazio
+              icone="book-outline"
+              titulo="Nenhuma matéria"
+              texto="Adicione suas matérias para o LifeOs alternar nos dias livres."
+            />
+          ) : (
+            materias.map((m) => (
+              <Cartao key={m.id} corBordaLateral={tema.foco}>
+                <View style={styles.linhaTopo}>
+                  <View style={styles.flex1}>
+                    <ThemedText type="smallBold">{m.nome}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Prioridade {m.prioridade === 3 ? 'Alta' : m.prioridade === 2 ? 'Média' : 'Baixa'}
+                    </ThemedText>
+                  </View>
+                  <View style={styles.acoesItem}>
+                    <Pressable onPress={() => abrirModalMateria(m)} hitSlop={8}>
+                      <Ionicons name="create-outline" size={19} color={tema.accent} />
+                    </Pressable>
+                    <Pressable onPress={() => removerMateria(m.id)} hitSlop={8}>
+                      <Ionicons name="trash-outline" size={19} color={tema.textSecondary} />
+                    </Pressable>
+                  </View>
+                </View>
+              </Cartao>
+            ))
+          )}
+          <Botao icone="add-outline" rotulo="Nova matéria" onPress={() => abrirModalMateria()} />
+        </>
+      ) : null}
+
+      {/* ABA ENTREGAS */}
+      {aba === 'entregas' ? (
+        <>
+          {entregas.length === 0 ? (
+            <EstadoVazio
+              icone="flag-outline"
+              titulo="Nenhuma entrega"
+              texto="Adicione provas ou importe direto do Moodle / Classroom nas configurações."
+            />
+          ) : (
+            entregas.map((e) => (
+              <Cartao key={e.id} corBordaLateral={tema.consistencia}>
+                <View style={styles.linhaTopo}>
+                  <Pressable
+                    onPress={() => alternarEntregaConcluida(e.id)}
+                    style={[styles.flex1, styles.linhaCheck]}>
+                    <Ionicons
+                      name={e.concluida ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={22}
+                      color={e.concluida ? tema.corpo : tema.textSecondary}
+                    />
+                    <View style={styles.flex1}>
+                      <ThemedText
+                        type="smallBold"
+                        style={
+                          e.concluida
+                            ? { textDecorationLine: 'line-through', opacity: 0.5 }
+                            : undefined
+                        }>
+                        {e.titulo}
+                      </ThemedText>
+                      {e.prazo ? (
+                        <ThemedText type="small" themeColor="textSecondary">
+                          {new Date(e.prazo).toLocaleDateString('pt-BR')}
+                        </ThemedText>
+                      ) : null}
+                    </View>
                   </Pressable>
-                );
-              })}
-            </View>
+                  <Pressable onPress={() => removerEntrega(e.id)} hitSlop={8}>
+                    <Ionicons name="trash-outline" size={19} color={tema.textSecondary} />
+                  </Pressable>
+                </View>
+              </Cartao>
+            ))
+          )}
+          <Botao
+            icone="add-outline"
+            rotulo="Nova entrega"
+            onPress={() => {
+              setTituloEntrega('');
+              setDiasPrazo('1');
+              setModalAberto('entregas');
+            }}
+          />
+        </>
+      ) : null}
+
+      <View style={styles.rodape}>
+        <Botao
+          icone="sync-outline"
+          rotulo="Integrações, Spotify e E-mail"
+          variante="secundario"
+          onPress={() => router.push('/integracoes')}
+        />
+        {!vazio ? (
+          <Botao
+            icone="trash-outline"
+            rotulo="Limpar tudo"
+            variante="ghost"
+            onPress={confirmarLimparTudo}
+          />
+        ) : null}
+      </View>
+
+      {/* MODAL ÚNICO LIMPO */}
+      <Modal
+        visible={modalAberto !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalAberto(null)}>
+        <View style={styles.modalFundo}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: tema.backgroundElement, borderColor: tema.border },
+            ]}>
+            {modalAberto === 'trabalho' ? (
+              <>
+                <ThemedText type="smallBold">Horário de trabalho (Seg–Sex)</ThemedText>
+                <View style={styles.linhaInputs}>
+                  <View style={styles.flex1}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Início
+                    </ThemedText>
+                    <TextInput value={inicioTrab} onChangeText={setInicioTrab} style={estiloInput} />
+                  </View>
+                  <View style={styles.flex1}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Fim
+                    </ThemedText>
+                    <TextInput value={fimTrab} onChangeText={setFimTrab} style={estiloInput} />
+                  </View>
+                  <View style={styles.flex1}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Volta (min)
+                    </ThemedText>
+                    <TextInput
+                      value={deslocamento}
+                      onChangeText={setDeslocamento}
+                      keyboardType="numeric"
+                      style={estiloInput}
+                    />
+                  </View>
+                </View>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Dias mais pesados:
+                </ThemedText>
+                <View style={styles.linhaChips}>
+                  {DIAS_UTEIS.map(({ dia, rotulo }) => {
+                    const ativo = diasPesados.includes(dia);
+                    return (
+                      <Pressable
+                        key={dia}
+                        onPress={() => alternarDia(diasPesados, setDiasPesados, dia)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: ativo ? tema.energiaMedia : tema.backgroundSelected,
+                          },
+                        ]}>
+                        <ThemedText type="small" style={ativo ? { color: '#0B0D11' } : undefined}>
+                          {rotulo}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Botao rotulo="Salvar" onPress={() => void salvarTrabalho()} />
+              </>
+            ) : null}
+
+            {modalAberto === 'treinos' ? (
+              <>
+                <ThemedText type="smallBold">
+                  {editandoTreinoId ? 'Editar treino' : 'Novo treino'}
+                </ThemedText>
+                <TextInput
+                  value={nomeTreino}
+                  onChangeText={setNomeTreino}
+                  placeholder="Ex.: Treino A · Superiores"
+                  placeholderTextColor={tema.textSecondary}
+                  style={estiloInput}
+                />
+                <View style={styles.linhaInputs}>
+                  <View style={styles.flex1}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Completo (min)
+                    </ThemedText>
+                    <TextInput
+                      value={durCompleta}
+                      onChangeText={setDurCompleta}
+                      keyboardType="numeric"
+                      style={estiloInput}
+                    />
+                  </View>
+                  <View style={styles.flex1}>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      Express (min)
+                    </ThemedText>
+                    <TextInput
+                      value={durExpress}
+                      onChangeText={setDurExpress}
+                      keyboardType="numeric"
+                      style={estiloInput}
+                    />
+                  </View>
+                </View>
+                <View style={styles.linhaChips}>
+                  {DIAS_CURTOS.map((letra, idx) => {
+                    const ativo = diasTreino.includes(idx);
+                    return (
+                      <Pressable
+                        key={idx}
+                        onPress={() => alternarDia(diasTreino, setDiasTreino, idx)}
+                        style={[
+                          styles.chipDia,
+                          { backgroundColor: ativo ? tema.corpo : tema.backgroundSelected },
+                        ]}>
+                        <ThemedText type="small" style={ativo ? { color: '#0B0D11' } : undefined}>
+                          {letra}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Botao rotulo="Salvar treino" onPress={salvarTreino} />
+              </>
+            ) : null}
+
+            {modalAberto === 'estudos' ? (
+              <>
+                <ThemedText type="smallBold">
+                  {editandoMateriaId ? 'Editar matéria' : 'Nova matéria'}
+                </ThemedText>
+                <TextInput
+                  value={nomeMateria}
+                  onChangeText={setNomeMateria}
+                  placeholder="Ex.: Cálculo II"
+                  placeholderTextColor={tema.textSecondary}
+                  style={estiloInput}
+                />
+                <View style={styles.linhaChips}>
+                  {([1, 2, 3] as const).map((p) => {
+                    const ativo = prioridade === p;
+                    const rotulo = p === 3 ? 'Alta' : p === 2 ? 'Média' : 'Baixa';
+                    return (
+                      <Pressable
+                        key={p}
+                        onPress={() => setPrioridade(p)}
+                        style={[
+                          styles.chip,
+                          { backgroundColor: ativo ? tema.foco : tema.backgroundSelected },
+                        ]}>
+                        <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
+                          {rotulo}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Botao rotulo="Salvar matéria" onPress={salvarMateria} />
+              </>
+            ) : null}
+
+            {modalAberto === 'entregas' ? (
+              <>
+                <ThemedText type="smallBold">Nova entrega / prova</ThemedText>
+                <TextInput
+                  value={tituloEntrega}
+                  onChangeText={setTituloEntrega}
+                  placeholder="Ex.: Trabalho de Banco de Dados"
+                  placeholderTextColor={tema.textSecondary}
+                  style={estiloInput}
+                />
+                <View style={styles.linhaChips}>
+                  {[
+                    { label: 'Hoje', dias: '0' },
+                    { label: 'Amanhã', dias: '1' },
+                    { label: '3 dias', dias: '3' },
+                    { label: '7 dias', dias: '7' },
+                  ].map((op) => {
+                    const ativo = diasPrazo === op.dias;
+                    return (
+                      <Pressable
+                        key={op.dias}
+                        onPress={() => setDiasPrazo(op.dias)}
+                        style={[
+                          styles.chip,
+                          { backgroundColor: ativo ? tema.accent : tema.backgroundSelected },
+                        ]}>
+                        <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
+                          {op.label}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <Botao rotulo="Salvar entrega" onPress={salvarEntrega} />
+              </>
+            ) : null}
+
+            <Botao rotulo="Cancelar" variante="ghost" onPress={() => setModalAberto(null)} />
           </View>
         </View>
-        <Botao rotulo="Adicionar entrega" variante="secundario" onPress={criarEntrega} />
-      </Cartao>
-
-      <Botao
-        rotulo="⚙️ Integrações, Spotify e E-mail"
-        variante="secundario"
-        onPress={() => router.push('/integracoes')}
-      />
-
-      {!vazio ? (
-        <Botao rotulo="Limpar tudo (recomeçar)" variante="secundario" onPress={confirmarLimparTudo} />
-      ) : null}
+      </Modal>
     </Tela>
   );
 }
 
 const styles = StyleSheet.create({
+  btnIconeTopo: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentos: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  segItem: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  segTexto: { fontSize: 13 },
+  linhaTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.two },
+  flex1: { flex: 1 },
+  valorGrande: { fontSize: 22, lineHeight: 28, fontWeight: 700, marginTop: 2 },
+  acoesItem: { flexDirection: 'row', gap: Spacing.three, alignItems: 'center' },
+  linhaCheck: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  linhaChips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
+  badge: { borderRadius: 8, paddingVertical: 4, paddingHorizontal: 10 },
+  badgeTexto: { fontSize: 12, fontWeight: '600' },
+  rodape: { marginTop: Spacing.two, gap: Spacing.two },
+  modalFundo: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    justifyContent: 'center',
+    padding: Spacing.three,
+  },
+  modalCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: Spacing.four,
+    gap: Spacing.three,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+  },
   linhaInputs: { flexDirection: 'row', gap: Spacing.two },
-  campo: { flex: 1, gap: Spacing.one },
   input: {
     borderWidth: 1,
-    borderRadius: Spacing.three,
+    borderRadius: 12,
     paddingHorizontal: Spacing.three,
-    paddingVertical: 10,
+    paddingVertical: 11,
     fontSize: 15,
   },
-  linhaChips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  chip: { borderRadius: Spacing.five, paddingVertical: 6, paddingHorizontal: Spacing.three },
+  chip: { borderRadius: 20, paddingVertical: 7, paddingHorizontal: 14 },
   chipDia: {
     width: 34,
     height: 34,
@@ -503,12 +700,4 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  itemLista: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingVertical: Spacing.two,
-    borderBottomWidth: 1,
-  },
-  flex1: { flex: 1 },
 });
