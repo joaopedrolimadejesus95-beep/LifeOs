@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -13,9 +13,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Botao, Cartao } from '@/components/cartao';
+import { ModalLgpd } from '@/components/modal-lgpd';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { lerConsentimentoLgpd, salvarConsentimentoLgpd } from '@/lib/lgpd';
 import { supabaseConfigurado } from '@/lib/supabase';
 import { useAuth } from '@/stores/auth';
 
@@ -49,6 +51,22 @@ export default function LoginScreen() {
   const [googleNome, setGoogleNome] = useState('João Pedro');
   const [googleEmail, setGoogleEmail] = useState('joaopedro@gmail.com');
 
+  // Consentimento LGPD
+  const [aceitouLgpd, setAceitouLgpd] = useState(false);
+  const [autorizouIa, setAutorizouIa] = useState(true);
+  const [erroLgpd, setErroLgpd] = useState<string | null>(null);
+  const [modalLgpdAberto, setModalLgpdAberto] = useState(false);
+  const [acaoPendenteLgpd, setAcaoPendenteLgpd] = useState<'google' | 'demo' | null>(null);
+
+  useEffect(() => {
+    void lerConsentimentoLgpd().then((c) => {
+      if (c?.aceito) {
+        setAceitouLgpd(true);
+        setAutorizouIa(c.autorizouIa);
+      }
+    });
+  }, []);
+
   const estiloInput = [
     styles.input,
     {
@@ -60,6 +78,7 @@ export default function LoginScreen() {
 
   const trocarModo = (novoModo: ModoAuth) => {
     limparErro();
+    setErroLgpd(null);
     setModo(novoModo);
     setEtapaCodigo(false);
     setCodigo('');
@@ -68,12 +87,19 @@ export default function LoginScreen() {
 
   const enviarFormulario = async () => {
     if (ocupado) return;
+    setErroLgpd(null);
+    if (modo === 'cadastro' && !aceitouLgpd) {
+      setErroLgpd('Aceite os Termos de Uso e a Política de Privacidade (LGPD) para criar sua conta.');
+      return;
+    }
     setOcupado(true);
     try {
       if (modo === 'entrar') {
         await entrarComEmail(email, senha);
         return;
       }
+
+      await salvarConsentimentoLgpd(autorizouIa);
 
       if (supabaseConfigurado) {
         await cadastrarComEmail(nome, email, senha);
@@ -110,8 +136,7 @@ export default function LoginScreen() {
     }
   };
 
-  const clicarGoogle = async () => {
-    limparErro();
+  const executarGoogle = async () => {
     if (supabaseConfigurado) {
       setOcupado(true);
       try {
@@ -122,6 +147,40 @@ export default function LoginScreen() {
       return;
     }
     setModalGoogle(true);
+  };
+
+  const clicarGoogle = async () => {
+    limparErro();
+    setErroLgpd(null);
+    if (!aceitouLgpd) {
+      setAcaoPendenteLgpd('google');
+      setModalLgpdAberto(true);
+      return;
+    }
+    await salvarConsentimentoLgpd(autorizouIa);
+    await executarGoogle();
+  };
+
+  const clicarDemo = async () => {
+    setErroLgpd(null);
+    if (!aceitouLgpd) {
+      setAcaoPendenteLgpd('demo');
+      setModalLgpdAberto(true);
+      return;
+    }
+    await salvarConsentimentoLgpd(autorizouIa);
+    await entrarModoDemo();
+  };
+
+  const aceitarLgpdNoModal = async () => {
+    setAceitouLgpd(true);
+    setErroLgpd(null);
+    await salvarConsentimentoLgpd(autorizouIa);
+    const pendente = acaoPendenteLgpd;
+    setAcaoPendenteLgpd(null);
+    setModalLgpdAberto(false);
+    if (pendente === 'google') await executarGoogle();
+    else if (pendente === 'demo') await entrarModoDemo();
   };
 
   const confirmarGoogleDemo = async (dados?: { nome: string; email: string }) => {
@@ -219,9 +278,9 @@ export default function LoginScreen() {
                   style={[estiloInput, styles.inputCodigo]}
                 />
 
-                {erro ? (
+                {erroLgpd || erro ? (
                   <ThemedText type="small" style={{ color: tema.consistencia }}>
-                    {erro}
+                    {erroLgpd || erro}
                   </ThemedText>
                 ) : null}
 
@@ -285,9 +344,55 @@ export default function LoginScreen() {
                   style={estiloInput}
                 />
 
-                {erro ? (
+                {modo === 'cadastro' ? (
+                  <View style={styles.lgpdBox}>
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: aceitouLgpd }}
+                      onPress={() => {
+                        setAceitouLgpd((v) => !v);
+                        setErroLgpd(null);
+                      }}
+                      style={styles.checkLinha}>
+                      <Ionicons
+                        name={aceitouLgpd ? 'checkbox' : 'square-outline'}
+                        size={20}
+                        color={aceitouLgpd ? tema.accent : tema.textSecondary}
+                      />
+                      <ThemedText type="small" style={styles.flex1}>
+                        Li e concordo com os{' '}
+                        <ThemedText
+                          type="smallBold"
+                          style={{ color: tema.accent }}
+                          onPress={() => {
+                            setAcaoPendenteLgpd(null);
+                            setModalLgpdAberto(true);
+                          }}>
+                          Termos de Uso e Política LGPD
+                        </ThemedText>
+                        .
+                      </ThemedText>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: autorizouIa }}
+                      onPress={() => setAutorizouIa((v) => !v)}
+                      style={styles.checkLinha}>
+                      <Ionicons
+                        name={autorizouIa ? 'checkbox' : 'square-outline'}
+                        size={20}
+                        color={autorizouIa ? tema.corpo : tema.textSecondary}
+                      />
+                      <ThemedText type="small" themeColor="textSecondary" style={styles.flex1}>
+                        Autorizar envio da rotina ao assistente Gemini IA (opcional)
+                      </ThemedText>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {erroLgpd || erro ? (
                   <ThemedText type="small" style={{ color: tema.consistencia }}>
-                    {erro}
+                    {erroLgpd || erro}
                   </ThemedText>
                 ) : null}
 
@@ -326,10 +431,30 @@ export default function LoginScreen() {
             icone="phone-portrait-outline"
             rotulo="Explorar sem cadastro"
             variante="ghost"
-            onPress={() => void entrarModoDemo()}
+            onPress={() => void clicarDemo()}
           />
+          <Pressable
+            onPress={() => {
+              setAcaoPendenteLgpd(null);
+              setModalLgpdAberto(true);
+            }}
+            style={styles.linkTermosRodape}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Termos de Uso e Privacidade (LGPD)
+            </ThemedText>
+          </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ModalLgpd
+        visivel={modalLgpdAberto}
+        aoFechar={() => {
+          setAcaoPendenteLgpd(null);
+          setModalLgpdAberto(false);
+        }}
+        aoAceitar={() => void aceitarLgpdNoModal()}
+        rotuloAceitar={acaoPendenteLgpd ? 'Aceitar e continuar' : 'Concordo com os termos'}
+      />
 
       {/* Modal Google Demonstração */}
       <Modal
@@ -474,6 +599,9 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   modalTopo: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  lgpdBox: { gap: Spacing.two, marginTop: 2 },
+  checkLinha: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  linkTermosRodape: { alignSelf: 'center', paddingVertical: 4 },
   contaItem: {
     flexDirection: 'row',
     alignItems: 'center',

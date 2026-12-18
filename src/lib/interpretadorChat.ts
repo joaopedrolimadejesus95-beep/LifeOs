@@ -1,4 +1,5 @@
 import { calcularNivel, calcularSequencia, somarBarras } from '@/lib/evolucao';
+import { lerConsentimentoLgpd } from '@/lib/lgpd';
 import { dataLocalISO, horaDeMinutos } from '@/lib/motor';
 import { urlBuscaSpotify, type AtividadePlaylist, type PlaylistGerada } from '@/lib/spotify';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
@@ -668,6 +669,11 @@ export async function enviarParaAssistente(
   mensagem: string,
   historico?: MensagemHistoricoChat[]
 ): Promise<RespostaAssistente> {
+  const consentimento = await lerConsentimentoLgpd();
+  if (consentimento && !consentimento.autorizouIa) {
+    return interpretarMensagemLocal(mensagem);
+  }
+
   const contexto = await montarContextoRico();
 
   if (supabaseConfigurado) {
