@@ -56,7 +56,20 @@ export const useRotina = {
 };
 `;
 
+const MOCK_RN = `
+export const Platform = { OS: 'android' };
+export const Linking = {
+  _canOpen: true,
+  _opened: [],
+  canOpenURL: async () => Linking._canOpen,
+  openURL: async (url) => { Linking._opened.push(url); },
+};
+`;
+
 export async function resolve(specifier, context, nextResolve) {
+  if (specifier === 'react-native') {
+    return { url: 'ritmo-mock:///react-native', shortCircuit: true };
+  }
   if (specifier === '@/lib/supabase') {
     return { url: 'ritmo-mock:///supabase', shortCircuit: true };
   }
@@ -79,6 +92,9 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
+  if (url === 'ritmo-mock:///react-native') {
+    return { format: 'module', shortCircuit: true, source: MOCK_RN };
+  }
   if (url === 'ritmo-mock:///supabase') {
     return { format: 'module', shortCircuit: true, source: MOCK_SUPABASE };
   }

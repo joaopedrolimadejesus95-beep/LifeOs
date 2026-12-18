@@ -1,38 +1,109 @@
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 
-import type { TipoBloco } from '@/types/dominio';
+import type { TipoBloco, VersaoBloco } from '@/types/dominio';
 
 export type ConfigSpotify = {
   playlistEstudo: string;
   playlistTreino: string;
+  playlistTreinoLeve?: string;
+};
+
+export type RecursoSpotify = {
+  tipo: 'playlist' | 'album' | 'show' | 'track';
+  id: string;
+  uri: string;
+  webUrl: string;
 };
 
 export const SPOTIFY_PADRAO: ConfigSpotify = {
   playlistEstudo: 'https://open.spotify.com/playlist/37i9dQZF1DWWQRwui0ExPn', // Lo-Fi Beats
   playlistTreino: 'https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP', // Beast Mode
+  playlistTreinoLeve: 'https://open.spotify.com/playlist/37i9dQZF1DX4WYpdgoIcn6', // Chill / Mobilidade
 };
 
-/** Converte URL https://open.spotify.com/playlist/ID ou URI spotify:playlist:ID para URL web/deep link */
-export function normalizarLinkSpotify(valor: string): string {
-  const v = valor.trim();
-  if (!v) return '';
-  if (v.startsWith('spotify:playlist:')) {
-    const id = v.replace('spotify:playlist:', '');
-    return `https://open.spotify.com/playlist/${id}`;
+/**
+ * Extrai tipo e ID de URLs (open.spotify.com/playlist/ID?si=...) ou URIs (spotify:playlist:ID).
+ * Retorna null se não for um link/URI válido do Spotify.
+ */
+export function extrairRecursoSpotify(valor: string): RecursoSpotify | null {
+  const limpo = valor.trim();
+  if (!limpo) return null;
+
+  const matchUri = limpo.match(/^spotify:(playlist|album|show|track):([a-zA-Z0-9]+)$/);
+  if (matchUri) {
+    const [, tipo, id] = matchUri as [string, RecursoSpotify['tipo'], string];
+    return {
+      tipo,
+      id,
+      uri: `spotify:${tipo}:${id}`,
+      webUrl: `https://open.spotify.com/${tipo}/${id}`,
+    };
   }
-  return v;
+
+  const matchUrl = limpo.match(
+    /^https?:\/\/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(playlist|album|show|track)\/([a-zA-Z0-9]+)/i
+  );
+  if (matchUrl) {
+    const tipo = matchUrl[1].toLowerCase() as RecursoSpotify['tipo'];
+    const id = matchUrl[2];
+    return {
+      tipo,
+      id,
+      uri: `spotify:${tipo}:${id}`,
+      webUrl: `https://open.spotify.com/${tipo}/${id}`,
+    };
+  }
+
+  return null;
 }
 
-export function playlistParaBloco(tipo: TipoBloco, config: ConfigSpotify): string {
-  if (tipo === 'treino') return normalizarLinkSpotify(config.playlistTreino || SPOTIFY_PADRAO.playlistTreino);
+export function normalizarLinkSpotify(valor: string): string {
+  return extrairRecursoSpotify(valor)?.webUrl ?? valor.trim();
+}
+
+export function playlistParaBloco(
+  tipo: TipoBloco,
+  config: ConfigSpotify,
+  versao: VersaoBloco = 'completa'
+): string {
+  if (tipo === 'treino') {
+    if (versao !== 'completa' && config.playlistTreinoLeve?.trim()) {
+      return normalizarLinkSpotify(config.playlistTreinoLeve);
+    }
+    return normalizarLinkSpotify(config.playlistTreino || SPOTIFY_PADRAO.playlistTreino);
+  }
   return normalizarLinkSpotify(config.playlistEstudo || SPOTIFY_PADRAO.playlistEstudo);
 }
 
-export async function abrirPlaylistSpotify(tipo: TipoBloco, config: ConfigSpotify): Promise<boolean> {
-  const url = playlistParaBloco(tipo, config);
-  if (!url) return false;
-  const pode = await Linking.canOpenURL(url);
-  if (!pode) return false;
-  await Linking.openURL(url);
-  return true;
+/**
+ * Abre a playlist no app nativo do Spotify (via URI `spotify:...`) no celular,
+ * com fallback automático para a URL web caso o app não esteja instalado.
+ */
+export async function abrirPlaylistSpotify(
+  tipo: TipoBloco,
+  config: ConfigSpotify,
+  versao: VersaoBloco = 'completa'
+): Promise<{ aberto: boolean; url: string }> {
+  const url = playlistParaBloco(tipo, config, versao);
+  const recurso = extrairRecursoSpotify(url);
+  if (!recurso) return { aberto: false, url };
+
+  if (Platform.OS !== 'web') {
+    try {
+      const podeNativo = await Linking.canOpenURL(recurso.uri);
+      if (podeNativo) {
+        await Linking.openURL(recurso.uri);
+        return { aberto: true, url: recurso.uri };
+      }
+    } catch {
+      // Cai para URL web abaixo
+    }
+  }
+
+  try {
+    await Linking.openURL(recurso.webUrl);
+    return { aberto: true, url: recurso.webUrl };
+  } catch {
+    return { aberto: false, url: recurso.webUrl };
+  }
 }
