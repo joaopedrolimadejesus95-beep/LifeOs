@@ -13,6 +13,7 @@ import {
 import { gerarEventosParaBloco, type EventoXpLocal } from '@/lib/evolucao';
 import type { EventoIcal } from '@/lib/ical';
 import { SPOTIFY_PADRAO, type ConfigSpotify } from '@/lib/spotify';
+import { carregarRotinaNuvem, sincronizarBasicoNuvem } from '@/lib/syncSupabase';
 import type {
   Bloco,
   Dia,
@@ -55,8 +56,10 @@ type EstadoRotina = DadosPersistidos & {
   salvarJanela: (janela: Omit<JanelaTrabalho, 'id'>) => void;
   aplicarHorarioPadraoSemana: (inicio: string, fim: string, deslocamentoMin: number, diasPesados: number[]) => void;
   adicionarTreino: (treino: Omit<Treino, 'id'>) => void;
+  atualizarTreino: (id: string, patch: Partial<Omit<Treino, 'id'>>) => void;
   removerTreino: (id: string) => void;
   adicionarMateria: (materia: Omit<Materia, 'id'>) => void;
+  atualizarMateria: (id: string, patch: Partial<Omit<Materia, 'id'>>) => void;
   removerMateria: (id: string) => void;
   adicionarEntrega: (entrega: Omit<Entrega, 'id'>) => void;
   alternarEntregaConcluida: (id: string) => void;
@@ -197,6 +200,12 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       const patch = mutador(atual);
       const proximo = { ...extrairDados(atual), ...patch };
       void persistir(proximo);
+      if (patch.janelas !== undefined || patch.integracoes !== undefined) {
+        void sincronizarBasicoNuvem({
+          janelas: proximo.janelas,
+          emailResumo: proximo.integracoes.emailResumo,
+        });
+      }
       return patch;
     });
   };
@@ -224,6 +233,29 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       const precisaGerar = !base.diaAtual || base.diaAtual.data !== hoje;
       const diaAtual = precisaGerar ? construirDiaHoje(base) : base.diaAtual;
       set({ ...base, diaAtual, hidratado: true });
+
+      // Tenta mesclar dados da nuvem em segundo plano se logado no Supabase
+      const nuvem = await carregarRotinaNuvem();
+      if (nuvem) {
+        set((atual) => {
+          const mesclado: DadosPersistidos = {
+            ...extrairDados(atual),
+            janelas: nuvem.janelas.length > 0 ? nuvem.janelas : atual.janelas,
+            treinos: nuvem.treinos.length > 0 ? nuvem.treinos : atual.treinos,
+            materias: nuvem.materias.length > 0 ? nuvem.materias : atual.materias,
+            entregas: nuvem.entregas.length > 0 ? nuvem.entregas : atual.entregas,
+            preferencias: nuvem.preferencias.length > 0 ? nuvem.preferencias : atual.preferencias,
+            integracoes: nuvem.emailResumo
+              ? {
+                  ...atual.integracoes,
+                  emailResumo: { ...atual.integracoes.emailResumo, ...nuvem.emailResumo },
+                }
+              : atual.integracoes,
+          };
+          void persistir(mesclado);
+          return { ...mesclado, diaAtual: construirDiaHoje(mesclado) };
+        });
+      }
     },
 
     salvarJanela: (janela) =>
@@ -255,6 +287,13 @@ export const useRotina = create<EstadoRotina>((set, get) => {
         return { treinos, diaAtual: construirDiaHoje(next) };
       }),
 
+    atualizarTreino: (id, patch) =>
+      atualizar((s) => {
+        const treinos = s.treinos.map((t) => (t.id === id ? { ...t, ...patch } : t));
+        const next = { ...extrairDados(s), treinos };
+        return { treinos, diaAtual: construirDiaHoje(next) };
+      }),
+
     removerTreino: (id) =>
       atualizar((s) => {
         const treinos = s.treinos.filter((t) => t.id !== id);
@@ -265,6 +304,13 @@ export const useRotina = create<EstadoRotina>((set, get) => {
     adicionarMateria: (materia) =>
       atualizar((s) => {
         const materias = [...s.materias, { ...materia, id: idUnico('mat') }];
+        const next = { ...extrairDados(s), materias };
+        return { materias, diaAtual: construirDiaHoje(next) };
+      }),
+
+    atualizarMateria: (id, patch) =>
+      atualizar((s) => {
+        const materias = s.materias.map((m) => (m.id === id ? { ...m, ...patch } : m));
         const next = { ...extrairDados(s), materias };
         return { materias, diaAtual: construirDiaHoje(next) };
       }),

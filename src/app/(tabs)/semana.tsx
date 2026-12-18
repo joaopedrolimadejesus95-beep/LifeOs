@@ -28,8 +28,10 @@ export default function SemanaScreen() {
     entregas,
     aplicarHorarioPadraoSemana,
     adicionarTreino,
+    atualizarTreino,
     removerTreino,
     adicionarMateria,
+    atualizarMateria,
     removerMateria,
     adicionarEntrega,
     alternarEntregaConcluida,
@@ -47,13 +49,15 @@ export default function SemanaScreen() {
   );
   const [avisoTrab, setAvisoTrab] = useState<string | null>(null);
 
-  // Novo treino
+  // Novo / editar treino
+  const [editandoTreinoId, setEditandoTreinoId] = useState<string | null>(null);
   const [nomeTreino, setNomeTreino] = useState('');
   const [durCompleta, setDurCompleta] = useState('50');
   const [durExpress, setDurExpress] = useState('20');
   const [diasTreino, setDiasTreino] = useState<number[]>([1, 3, 5]);
 
-  // Nova matéria
+  // Nova / editar matéria
+  const [editandoMateriaId, setEditandoMateriaId] = useState<string | null>(null);
   const [nomeMateria, setNomeMateria] = useState('');
   const [prioridade, setPrioridade] = useState<1 | 2 | 3>(2);
 
@@ -85,23 +89,51 @@ export default function SemanaScreen() {
     );
   };
 
-  const criarTreino = () => {
+  const salvarTreino = () => {
     const nome = nomeTreino.trim();
     if (!nome) return;
-    adicionarTreino({
+    const dados = {
       nome,
       duracao_completa: Math.max(10, Number(durCompleta) || 50),
       duracao_express: Math.max(5, Number(durExpress) || 20),
       dias_semana: diasTreino.length > 0 ? diasTreino : [1, 3, 5],
-    });
+    };
+    if (editandoTreinoId) {
+      atualizarTreino(editandoTreinoId, dados);
+      setEditandoTreinoId(null);
+    } else {
+      adicionarTreino(dados);
+    }
     setNomeTreino('');
+    setDurCompleta('50');
+    setDurExpress('20');
   };
 
-  const criarMateria = () => {
+  const iniciarEdicaoTreino = (t: (typeof treinos)[number]) => {
+    setEditandoTreinoId(t.id);
+    setNomeTreino(t.nome);
+    setDurCompleta(String(t.duracao_completa));
+    setDurExpress(String(t.duracao_express));
+    setDiasTreino(t.dias_semana);
+  };
+
+  const salvarMateria = () => {
     const nome = nomeMateria.trim();
     if (!nome) return;
-    adicionarMateria({ nome, prioridade });
+    if (editandoMateriaId) {
+      atualizarMateria(editandoMateriaId, { nome, prioridade });
+      setEditandoMateriaId(null);
+    } else {
+      adicionarMateria({ nome, prioridade });
+    }
     setNomeMateria('');
+    setPrioridade(2);
+  };
+
+  const iniciarEdicaoMateria = (m: (typeof materias)[number]) => {
+    setEditandoMateriaId(m.id);
+    setNomeMateria(m.nome);
+    setPrioridade(m.prioridade);
   };
 
   const criarEntrega = () => {
@@ -227,6 +259,11 @@ export default function SemanaScreen() {
                 {t.dias_semana.map((d) => DIAS_CURTOS[d]).join(' ')}
               </ThemedText>
             </View>
+            <Pressable onPress={() => iniciarEdicaoTreino(t)} hitSlop={8}>
+              <ThemedText type="small" themeColor="accent">
+                Editar
+              </ThemedText>
+            </Pressable>
             <Pressable onPress={() => removerTreino(t.id)} hitSlop={8}>
               <ThemedText type="small" themeColor="textSecondary">
                 Remover
@@ -284,7 +321,21 @@ export default function SemanaScreen() {
             );
           })}
         </View>
-        <Botao rotulo="Adicionar treino" variante="secundario" onPress={criarTreino} />
+        <Botao
+          rotulo={editandoTreinoId ? 'Salvar alterações do treino' : 'Adicionar treino'}
+          variante={editandoTreinoId ? 'primario' : 'secundario'}
+          onPress={salvarTreino}
+        />
+        {editandoTreinoId ? (
+          <Botao
+            rotulo="Cancelar edição"
+            variante="secundario"
+            onPress={() => {
+              setEditandoTreinoId(null);
+              setNomeTreino('');
+            }}
+          />
+        ) : null}
       </Cartao>
 
       {/* Matérias */}
@@ -298,6 +349,11 @@ export default function SemanaScreen() {
                 Prioridade {m.prioridade === 3 ? 'Alta' : m.prioridade === 2 ? 'Média' : 'Baixa'}
               </ThemedText>
             </View>
+            <Pressable onPress={() => iniciarEdicaoMateria(m)} hitSlop={8}>
+              <ThemedText type="small" themeColor="accent">
+                Editar
+              </ThemedText>
+            </Pressable>
             <Pressable onPress={() => removerMateria(m.id)} hitSlop={8}>
               <ThemedText type="small" themeColor="textSecondary">
                 Remover
@@ -332,7 +388,21 @@ export default function SemanaScreen() {
             );
           })}
         </View>
-        <Botao rotulo="Adicionar matéria" variante="secundario" onPress={criarMateria} />
+        <Botao
+          rotulo={editandoMateriaId ? 'Salvar alterações da matéria' : 'Adicionar matéria'}
+          variante={editandoMateriaId ? 'primario' : 'secundario'}
+          onPress={salvarMateria}
+        />
+        {editandoMateriaId ? (
+          <Botao
+            rotulo="Cancelar edição"
+            variante="secundario"
+            onPress={() => {
+              setEditandoMateriaId(null);
+              setNomeMateria('');
+            }}
+          />
+        ) : null}
       </Cartao>
 
       {/* Entregas */}
