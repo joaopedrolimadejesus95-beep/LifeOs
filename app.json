@@ -1,16 +1,17 @@
 {
   "expo": {
-    "name": "Ritmo",
-    "slug": "ritmo",
+    "name": "LifeOs",
+    "slug": "lifeos",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "ritmo",
+    "scheme": "lifeos",
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.joaopedrolima.lifeos",
       "adaptiveIcon": {
         "backgroundColor": "#F7F6F2",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

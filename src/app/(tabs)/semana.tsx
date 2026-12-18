@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Botao, Cartao } from '@/components/cartao';
 import { Tela } from '@/components/tela';
@@ -111,6 +111,21 @@ export default function SemanaScreen() {
     const prazo = new Date(Date.now() + dias * 24 * 60 * 60 * 1000).toISOString();
     adicionarEntrega({ titulo, prazo, concluida: false });
     setTituloEntrega('');
+  };
+
+  const confirmarLimparTudo = () => {
+    if (Platform.OS === 'web') {
+      limparTudo();
+      return;
+    }
+    Alert.alert(
+      'Limpar rotina?',
+      'Isso vai apagar seu horário, treinos, matérias e entregas salvos neste aparelho.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Limpar tudo', style: 'destructive', onPress: limparTudo },
+      ]
+    );
   };
 
   const vazio = janelas.length === 0 && treinos.length === 0 && materias.length === 0;
@@ -356,14 +371,31 @@ export default function SemanaScreen() {
         <View style={styles.linhaInputs}>
           <View style={styles.campo}>
             <ThemedText type="small" themeColor="textSecondary">
-              Vence em quantos dias?
+              Prazo rápido:
             </ThemedText>
-            <TextInput
-              value={diasPrazo}
-              onChangeText={setDiasPrazo}
-              keyboardType="numeric"
-              style={estiloInput}
-            />
+            <View style={styles.linhaChips}>
+              {[
+                { label: 'Hoje', dias: '0' },
+                { label: 'Amanhã', dias: '1' },
+                { label: '3 dias', dias: '3' },
+                { label: '7 dias', dias: '7' },
+              ].map((op) => {
+                const ativo = diasPrazo === op.dias;
+                return (
+                  <Pressable
+                    key={op.dias}
+                    onPress={() => setDiasPrazo(op.dias)}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: ativo ? tema.accent : tema.backgroundSelected },
+                    ]}>
+                    <ThemedText type="small" style={ativo ? { color: '#FFFFFF' } : undefined}>
+                      {op.label}
+                    </ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         </View>
         <Botao rotulo="Adicionar entrega" variante="secundario" onPress={criarEntrega} />
@@ -376,7 +408,7 @@ export default function SemanaScreen() {
       />
 
       {!vazio ? (
-        <Botao rotulo="Limpar tudo (recomeçar)" variante="secundario" onPress={limparTudo} />
+        <Botao rotulo="Limpar tudo (recomeçar)" variante="secundario" onPress={confirmarLimparTudo} />
       ) : null}
     </Tela>
   );

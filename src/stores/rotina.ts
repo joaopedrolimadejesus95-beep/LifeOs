@@ -44,6 +44,7 @@ type DadosPersistidos = {
   diaAtual: Dia | null;
   expedienteEncerradoData: string | null;
   eventosXp: EventoXpLocal[];
+  entregasPontuadas: string[];
   preferencias: string[];
   integracoes: ConfigIntegracoes;
 };
@@ -64,6 +65,7 @@ type EstadoRotina = DadosPersistidos & {
   registrarFimExpediente: (energia: NivelEnergia, fimReal?: string) => void;
   ativarDescansoPlanejado: () => void;
   concluirBloco: (id: string) => void;
+  desfazerBloco: (id: string) => void;
   reduzirBloco: (id: string) => void;
   microPassoBloco: (id: string) => void;
   moverBloco: (id: string) => void;
@@ -124,6 +126,7 @@ function extrairDados(s: EstadoRotina): DadosPersistidos {
     diaAtual: s.diaAtual,
     expedienteEncerradoData: s.expedienteEncerradoData,
     eventosXp: s.eventosXp ?? [],
+    entregasPontuadas: s.entregasPontuadas ?? [],
     preferencias: s.preferencias ?? [],
     integracoes: s.integracoes ?? INTEGRACOES_PADRAO,
   };
@@ -141,7 +144,8 @@ function construirDiaHoje(
   const existente = estado.diaAtual?.data === hoje ? estado.diaAtual : null;
 
   const energia = energiaOverride !== undefined ? energiaOverride : (existente?.energia ?? null);
-  const fimReal = fimRealOverride !== undefined ? fimRealOverride : null;
+  const fimReal =
+    fimRealOverride !== undefined ? fimRealOverride : (existente?.expediente_fim_real ?? null);
 
   const { janelaLivreMin } = calcularJanelaLivre({ janela, fimReal });
   const modo = definirModoDia(energia, janelaLivreMin, janela?.dia_pesado ?? false);
@@ -169,6 +173,7 @@ function construirDiaHoje(
     modo,
     energia,
     descanso_planejado: existente?.descanso_planejado ?? false,
+    expediente_fim_real: fimReal,
     blocos,
   };
 }
@@ -181,6 +186,7 @@ const ESTADO_VAZIO: DadosPersistidos = {
   diaAtual: null,
   expedienteEncerradoData: null,
   eventosXp: [],
+  entregasPontuadas: [],
   preferencias: [],
   integracoes: INTEGRACOES_PADRAO,
 };
@@ -201,7 +207,19 @@ export const useRotina = create<EstadoRotina>((set, get) => {
 
     carregar: async () => {
       const salvo = await lerPersistido();
-      const base = salvo ?? ESTADO_VAZIO;
+      const base: DadosPersistidos = {
+        ...ESTADO_VAZIO,
+        ...salvo,
+        integracoes: {
+          ...INTEGRACOES_PADRAO,
+          ...salvo?.integracoes,
+          spotify: { ...SPOTIFY_PADRAO, ...salvo?.integracoes?.spotify },
+          emailResumo: {
+            ...INTEGRACOES_PADRAO.emailResumo,
+            ...salvo?.integracoes?.emailResumo,
+          },
+        },
+      };
       const hoje = dataLocalISO();
       const precisaGerar = !base.diaAtual || base.diaAtual.data !== hoje;
       const diaAtual = precisaGerar ? construirDiaHoje(base) : base.diaAtual;
@@ -269,26 +287,32 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       atualizar((s) => {
         const alvo = s.entregas.find((e) => e.id === id);
         const concluiuAgora = alvo && !alvo.concluida;
+        const jaPontuou = (s.entregasPontuadas ?? []).includes(id);
         const entregas = s.entregas.map((e) =>
           e.id === id ? { ...e, concluida: !e.concluida } : e
         );
         const next = { ...extrairDados(s), entregas };
-        const novoEvento: EventoXpLocal[] = concluiuAgora
-          ? [
-              {
-                id: idUnico('xp'),
-                data: dataLocalISO(),
-                barra: 'foco',
-                pontos: 15,
-                motivo: `Entrega: ${alvo.titulo}`,
-                criadoEm: new Date().toISOString(),
-              },
-            ]
-          : [];
+        const novoEvento: EventoXpLocal[] =
+          concluiuAgora && !jaPontuou
+            ? [
+                {
+                  id: idUnico('xp'),
+                  data: dataLocalISO(),
+                  barra: 'foco',
+                  pontos: 15,
+                  motivo: `Entrega: ${alvo.titulo}`,
+                  criadoEm: new Date().toISOString(),
+                },
+              ]
+            : [];
         return {
           entregas,
           diaAtual: construirDiaHoje(next),
           eventosXp: [...(s.eventosXp ?? []), ...novoEvento],
+          entregasPontuadas:
+            concluiuAgora && !jaPontuou
+              ? [...(s.entregasPontuadas ?? []), id]
+              : (s.entregasPontuadas ?? []),
         };
       }),
 
@@ -319,6 +343,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       atualizar((s) => {
         const hoje = dataLocalISO();
         const atual = s.diaAtual?.data === hoje ? s.diaAtual : construirDiaHoje(extrairDados(s));
+        if (atual.descanso_planejado) return {};
         const descanso: Bloco = {
           id: idUnico('desc'),
           tipo: 'descanso',
@@ -363,6 +388,15 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           diaAtual: { ...s.diaAtual, blocos },
           eventosXp: [...(s.eventosXp ?? []), ...novosEventos],
         };
+      }),
+
+    desfazerBloco: (id) =>
+      atualizar((s) => {
+        if (!s.diaAtual) return {};
+        const blocos = s.diaAtual.blocos.map((b) =>
+          b.id === id ? { ...b, status: 'pendente' as const } : b
+        );
+        return { diaAtual: { ...s.diaAtual, blocos } };
       }),
 
     reduzirBloco: (id) =>
@@ -456,6 +490,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           diaAtual: null,
           expedienteEncerradoData: null,
           eventosXp: [],
+          entregasPontuadas: [],
           preferencias: [],
           integracoes: INTEGRACOES_PADRAO,
         };
@@ -476,20 +511,23 @@ export const useRotina = create<EstadoRotina>((set, get) => {
     importarEntregasIcal: (eventos) => {
       const agora = Date.now();
       const atuais = get().entregas;
-      const titulosAtuais = new Set(atuais.map((e) => `${e.titulo}|${e.prazo ?? ''}`));
+      const uidsAtuais = new Set(atuais.map((e) => e.uid).filter(Boolean));
+      const chavesAtuais = new Set(atuais.map((e) => `${e.titulo}|${e.prazo ?? ''}`));
       const novas: Entrega[] = [];
 
       for (const ev of eventos) {
         const ts = new Date(ev.inicioISO).getTime();
         if (ts < agora - 12 * 60 * 60 * 1000) continue; // ignora eventos muito antigos
         const chave = `${ev.titulo}|${ev.inicioISO}`;
-        if (titulosAtuais.has(chave)) continue;
-        titulosAtuais.add(chave);
+        if (uidsAtuais.has(ev.uid) || chavesAtuais.has(chave)) continue;
+        uidsAtuais.add(ev.uid);
+        chavesAtuais.add(chave);
         novas.push({
           id: idUnico('ical'),
           titulo: ev.titulo,
           prazo: ev.inicioISO,
           concluida: false,
+          uid: ev.uid,
         });
       }
 

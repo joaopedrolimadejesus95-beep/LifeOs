@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -24,11 +24,30 @@ export default function FocoScreen() {
   const [rodando, setRodando] = useState(false);
   const [decorrido, setDecorrido] = useState(0); // segundos
   const [nota, setNota] = useState(bloco?.nota ?? '');
+  const inicioSessaoMs = useRef<number | null>(null);
+  const acumuladoAntesSeg = useRef(0);
 
+  // Usa Date.now() para o tempo continuar correto mesmo se a tela do Android apagar
   useEffect(() => {
-    if (!rodando) return;
+    if (!rodando) {
+      if (inicioSessaoMs.current !== null) {
+        acumuladoAntesSeg.current += Math.floor((Date.now() - inicioSessaoMs.current) / 1000);
+        inicioSessaoMs.current = null;
+      }
+      return;
+    }
+
+    inicioSessaoMs.current = Date.now();
     const totalSeg = duracaoMin * 60;
-    const id = setInterval(() => setDecorrido((s) => Math.min(s + 1, totalSeg)), 1000);
+    const atualizar = () => {
+      const emCurso = inicioSessaoMs.current
+        ? Math.floor((Date.now() - inicioSessaoMs.current) / 1000)
+        : 0;
+      setDecorrido(Math.min(totalSeg, acumuladoAntesSeg.current + emCurso));
+    };
+
+    atualizar();
+    const id = setInterval(atualizar, 1000);
     return () => clearInterval(id);
   }, [rodando, duracaoMin]);
 
@@ -54,7 +73,7 @@ export default function FocoScreen() {
     <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]}>
       <KeyboardAvoidingView
         style={styles.flex1}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.centro}>
           <ThemedText type="small" themeColor="textSecondary">
             {tipoRotulo}

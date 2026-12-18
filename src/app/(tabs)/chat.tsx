@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -38,6 +38,7 @@ export default function ChatScreen() {
   const tema = useTheme();
   const [entrada, setEntrada] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: 'boas_vindas',
@@ -46,6 +47,10 @@ export default function ChatScreen() {
         'Oi! Me conte sua rotina ideal ou o que mudou hoje. Antes de salvar qualquer coisa, eu sempre te mostro um resumo para você confirmar.',
     },
   ]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollToEnd({ animated: true });
+  }, [mensagens.length]);
 
   const enviar = async (textoOpcional?: string) => {
     const texto = (textoOpcional ?? entrada).trim();
@@ -90,7 +95,7 @@ export default function ChatScreen() {
     <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]} edges={['top']}>
       <KeyboardAvoidingView
         style={styles.flex1}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.cabecalho}>
           <ThemedText style={styles.titulo}>Conversar</ThemedText>
           <ThemedText themeColor="textSecondary">
@@ -98,7 +103,7 @@ export default function ChatScreen() {
           </ThemedText>
         </View>
 
-        <ScrollView contentContainerStyle={styles.lista}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.lista}>
           {mensagens.length === 1 ? (
             <View style={styles.sugestoesBox}>
               <ThemedText type="small" themeColor="textSecondary">

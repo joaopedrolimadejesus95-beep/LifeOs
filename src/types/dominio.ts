@@ -39,6 +39,7 @@ export type Entrega = {
   titulo: string;
   prazo?: string | null;
   concluida: boolean;
+  uid?: string;
 };
 
 export type Bloco = {
@@ -58,6 +59,7 @@ export type Dia = {
   modo: ModoDia;
   energia?: NivelEnergia | null;
   descanso_planejado: boolean;
+  expediente_fim_real?: string | null;
   blocos: Bloco[];
 };
 

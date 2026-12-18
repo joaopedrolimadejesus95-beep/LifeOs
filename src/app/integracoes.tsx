@@ -7,7 +7,7 @@ import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { importarIcalPorUrl } from '@/lib/ical';
+import { importarIcalPorUrl, parsearIcal } from '@/lib/ical';
 import { abrirPlaylistSpotify } from '@/lib/spotify';
 import { useRotina } from '@/stores/rotina';
 import { ROTULO_MODO } from '@/types/dominio';
@@ -17,6 +17,8 @@ export default function IntegracoesScreen() {
   const { integracoes, diaAtual, atualizarIntegracoes, importarEntregasIcal } = useRotina();
 
   const [icalUrl, setIcalUrl] = useState(integracoes.moodleIcalUrl);
+  const [icalTexto, setIcalTexto] = useState('');
+  const [mostrarColarIcal, setMostrarColarIcal] = useState(false);
   const [statusIcal, setStatusIcal] = useState<string | null>(null);
   const [importando, setImportando] = useState(false);
 
@@ -59,12 +61,29 @@ export default function IntegracoesScreen() {
     } catch (e) {
       setStatusIcal(
         e instanceof Error
-          ? `${e.message} (no navegador pode haver bloqueio de CORS; no celular ou via Supabase funciona direto)`
-          : 'Erro ao importar calendário.'
+          ? `${e.message} Se sua faculdade exigir login nesse link, use a opção "Colar texto .ics" abaixo.`
+          : 'Não foi possível importar pelo link. Tente colar o conteúdo .ics abaixo.'
       );
     } finally {
       setImportando(false);
     }
+  };
+
+  const importarTextoColado = () => {
+    const bruto = icalTexto.trim();
+    if (!bruto.includes('BEGIN:VEVENT')) {
+      setStatusIcal('Cole um arquivo .ics válido (ele precisa conter eventos BEGIN:VEVENT).');
+      return;
+    }
+    const eventos = parsearIcal(bruto);
+    const qtd = importarEntregasIcal(eventos);
+    setStatusIcal(
+      qtd > 0
+        ? `✓ ${qtd} entrega(s) futura(s) importada(s) do texto colado.`
+        : 'Calendário lido, mas não havia entregas futuras novas.'
+    );
+    setIcalTexto('');
+    setMostrarColarIcal(false);
   };
 
   const salvarSpotify = () => {
@@ -93,11 +112,11 @@ export default function IntegracoesScreen() {
 
   return (
     <Tela titulo="Integrações" subtitulo="Moodle, Classroom, Spotify e resumo por e-mail">
-      {/* Moodle / iCal */}
+      {/* Moodle & Classroom */}
       <Cartao>
-        <ThemedText type="smallBold">🎓 Moodle & Calendário (.ics)</ThemedText>
+        <ThemedText type="smallBold">🎓 Moodle & Google Classroom (.ics)</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          No Moodle, vá em Calendário → Exportar calendário → Obter URL do calendário e cole aqui:
+          • Moodle: Calendário → Exportar calendário → Obter URL.{'\n'}• Classroom: abra no Google Agenda → Configurações da agenda da turma → Endereço secreto em iCal (ou baixe o arquivo .ics).
         </ThemedText>
         <TextInput
           value={icalUrl}
@@ -107,11 +126,35 @@ export default function IntegracoesScreen() {
           autoCapitalize="none"
           style={estiloInput}
         />
-        <Botao
-          rotulo={importando ? 'Importando...' : 'Importar entregas agora'}
-          desabilitado={importando}
-          onPress={() => void sincronizarIcal()}
-        />
+        <View style={styles.linha}>
+          <View style={styles.flex1}>
+            <Botao
+              rotulo={importando ? 'Importando...' : 'Importar por link'}
+              desabilitado={importando}
+              onPress={() => void sincronizarIcal()}
+            />
+          </View>
+          <View style={styles.flex1}>
+            <Botao
+              rotulo={mostrarColarIcal ? 'Fechar' : 'Colar texto .ics'}
+              variante="secundario"
+              onPress={() => setMostrarColarIcal((v) => !v)}
+            />
+          </View>
+        </View>
+        {mostrarColarIcal ? (
+          <View style={{ gap: Spacing.two }}>
+            <TextInput
+              value={icalTexto}
+              onChangeText={setIcalTexto}
+              placeholder="Cole aqui o conteúdo do arquivo .ics..."
+              placeholderTextColor={tema.textSecondary}
+              multiline
+              style={[estiloInput, { minHeight: 90, textAlignVertical: 'top' }]}
+            />
+            <Botao rotulo="Importar texto colado" onPress={importarTextoColado} />
+          </View>
+        ) : null}
         {statusIcal ? (
           <ThemedText type="small" themeColor="textSecondary">
             {statusIcal}

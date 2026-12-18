@@ -48,6 +48,7 @@ export default function HojeScreen() {
     registrarFimExpediente,
     ativarDescansoPlanejado,
     concluirBloco,
+    desfazerBloco,
     reduzirBloco,
     microPassoBloco,
     moverBloco,
@@ -109,6 +110,11 @@ export default function HojeScreen() {
             variante="secundario"
             onPress={() => setRitualAberto((a) => !a)}
           />
+        ) : jaEncerrouExpediente ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            🌇 Expediente encerrado hoje
+            {diaAtual?.expediente_fim_real ? ` às ${diaAtual.expediente_fim_real}` : ''} · plano noturno ajustado.
+          </ThemedText>
         ) : null}
 
         {ritualAberto ? (
@@ -187,6 +193,7 @@ export default function HojeScreen() {
             bloco={bloco}
             onFocar={() => router.push({ pathname: '/foco', params: { blocoId: bloco.id } })}
             onConcluir={() => concluirBloco(bloco.id)}
+            onDesfazer={() => desfazerBloco(bloco.id)}
             onReduzir={() => reduzirBloco(bloco.id)}
             onMicro={() => microPassoBloco(bloco.id)}
             onMover={() => moverBloco(bloco.id)}
@@ -210,6 +217,7 @@ function CardBloco({
   bloco,
   onFocar,
   onConcluir,
+  onDesfazer,
   onReduzir,
   onMicro,
   onMover,
@@ -217,6 +225,7 @@ function CardBloco({
   bloco: Bloco;
   onFocar: () => void;
   onConcluir: () => void;
+  onDesfazer: () => void;
   onReduzir: () => void;
   onMicro: () => void;
   onMover: () => void;
@@ -224,6 +233,7 @@ function CardBloco({
   const tema = useTheme();
   const concluido = bloco.status === 'concluido';
   const movido = bloco.status === 'movido';
+  const duracaoExpress = Math.max(10, Math.min(25, Math.round(bloco.duracao_min / 2)));
 
   return (
     <Cartao style={concluido || movido ? { opacity: 0.65 } : undefined}>
@@ -247,6 +257,9 @@ function CardBloco({
         </View>
         {concluido ? <ThemedText type="smallBold">✓ Feito</ThemedText> : null}
         {movido ? <ThemedText type="small">Adiado</ThemedText> : null}
+        {(concluido || movido) && bloco.tipo !== 'descanso' ? (
+          <AcaoRapida rotulo="Desfazer" onPress={onDesfazer} cor={tema.backgroundSelected} />
+        ) : null}
       </View>
 
       {bloco.status === 'pendente' ? (
@@ -255,7 +268,11 @@ function CardBloco({
           <View style={styles.linhaAcoes}>
             <AcaoRapida rotulo="✓ Concluir" onPress={onConcluir} cor={tema.backgroundSelected} />
             {bloco.versao === 'completa' ? (
-              <AcaoRapida rotulo="⚡ Reduzir" onPress={onReduzir} cor={tema.backgroundSelected} />
+              <AcaoRapida
+                rotulo={`⚡ Reduzir (${duracaoExpress} min)`}
+                onPress={onReduzir}
+                cor={tema.backgroundSelected}
+              />
             ) : null}
             {bloco.versao !== 'micro' ? (
               <AcaoRapida rotulo="🌱 5 min" onPress={onMicro} cor={tema.backgroundSelected} />

@@ -16,9 +16,18 @@ function parseDataIcal(valor: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+function limparTextoIcal(valor: string): string {
+  return valor
+    .replace(/\\n/gi, ' ')
+    .replace(/\\,/g, ',')
+    .replace(/\\;/g, ';')
+    .replace(/\\\\/g, '\\')
+    .trim();
+}
+
 /**
  * Faz o parse de um feed .ics (Moodle, Google Calendar, Classroom)
- * retornando eventos futuros ou do dia.
+ * ignorando subcomponentes VALARM e retornando eventos válidos.
  */
 export function parsearIcal(conteudo: string): EventoIcal[] {
   // Desdobra linhas continuadas (RFC 5545: CRLF + espaço/tab)
@@ -27,10 +36,12 @@ export function parsearIcal(conteudo: string): EventoIcal[] {
 
   const eventos: EventoIcal[] = [];
   let atual: Partial<EventoIcal> | null = null;
+  let dentroAlarme = false;
 
   for (const linha of linhas) {
     if (linha === 'BEGIN:VEVENT') {
       atual = {};
+      dentroAlarme = false;
       continue;
     }
     if (linha === 'END:VEVENT') {
@@ -43,13 +54,25 @@ export function parsearIcal(conteudo: string): EventoIcal[] {
         });
       }
       atual = null;
+      dentroAlarme = false;
       continue;
     }
     if (!atual) continue;
 
+    if (linha === 'BEGIN:VALARM') {
+      dentroAlarme = true;
+      continue;
+    }
+    if (linha === 'END:VALARM') {
+      dentroAlarme = false;
+      continue;
+    }
+    if (dentroAlarme) continue;
+
     if (linha.startsWith('UID:')) atual.uid = linha.slice(4).trim();
-    else if (linha.startsWith('SUMMARY')) atual.titulo = linha.replace(/^SUMMARY[^:]*:/, '').trim();
-    else if (linha.startsWith('DTSTART')) atual.inicioISO = parseDataIcal(linha) ?? undefined;
+    else if (linha.startsWith('SUMMARY')) {
+      atual.titulo = limparTextoIcal(linha.replace(/^SUMMARY[^:]*:/, ''));
+    } else if (linha.startsWith('DTSTART')) atual.inicioISO = parseDataIcal(linha) ?? undefined;
     else if (linha.startsWith('DTEND')) atual.fimISO = parseDataIcal(linha) ?? undefined;
   }
 
@@ -58,10 +81,10 @@ export function parsearIcal(conteudo: string): EventoIcal[] {
 
 export async function importarIcalPorUrl(url: string): Promise<EventoIcal[]> {
   const res = await fetch(url.trim());
-  if (!res.ok) throw new Error(`Erro ao baixar calendário (${res.status})`);
+  if (!res.ok) throw new Error(`Não foi possível acessar o calendário (código ${res.status}).`);
   const texto = await res.text();
   if (!texto.includes('BEGIN:VCALENDAR')) {
-    throw new Error('O link informado não retornou um calendário .ics válido.');
+    throw new Error('O endereço informado não retornou um calendário .ics válido.');
   }
   return parsearIcal(texto);
 }

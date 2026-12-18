@@ -15,7 +15,7 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={[styles.raiz, { backgroundColor: tema.background }]}>
       <View style={styles.marca}>
-        <ThemedText style={styles.logo}>Ritmo</ThemedText>
+        <ThemedText style={styles.logo}>LifeOs</ThemedText>
         <ThemedText themeColor="textSecondary" style={styles.centro}>
           Estudos e treinos que se adaptam ao seu trabalho e à sua energia.
         </ThemedText>
@@ -26,7 +26,7 @@ export default function LoginScreen() {
         <Botao rotulo="Explorar sem conta (demonstração)" variante="secundario" onPress={entrarModoDemo} />
         {!supabaseConfigurado ? (
           <ThemedText type="small" themeColor="textSecondary" style={styles.centro}>
-            Supabase ainda não configurado: use o modo demonstração por enquanto.
+            Modo offline ativo: tudo fica salvo no seu aparelho até você conectar uma conta.
           </ThemedText>
         ) : null}
         {erro ? (
