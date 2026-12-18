@@ -22,8 +22,11 @@ const estado = {
   janelas: [],
   treinos: [],
   materias: [],
+  entregas: [],
+  eventosXp: [],
   preferencias: [],
   diaAtual: null,
+  integracoes: { spotify: { playlistEstudo: '', playlistTreino: '', playlistTreinoLeve: '' } },
   chamadas: [],
   aplicarHorarioPadraoSemana(inicio, fim, deslocamento_min, dias_pesados) {
     estado.chamadas.push({ metodo: 'aplicarHorarioPadraoSemana', args: [inicio, fim, deslocamento_min, dias_pesados] });
@@ -31,11 +34,29 @@ const estado = {
   adicionarTreino(treino) {
     estado.chamadas.push({ metodo: 'adicionarTreino', args: [treino] });
   },
+  atualizarTreino(id, patch) {
+    estado.chamadas.push({ metodo: 'atualizarTreino', args: [id, patch] });
+  },
+  removerTreino(id) {
+    estado.chamadas.push({ metodo: 'removerTreino', args: [id] });
+  },
   adicionarMateria(materia) {
     estado.chamadas.push({ metodo: 'adicionarMateria', args: [materia] });
   },
+  atualizarMateria(id, patch) {
+    estado.chamadas.push({ metodo: 'atualizarMateria', args: [id, patch] });
+  },
+  removerMateria(id) {
+    estado.chamadas.push({ metodo: 'removerMateria', args: [id] });
+  },
   adicionarEntrega(entrega) {
     estado.chamadas.push({ metodo: 'adicionarEntrega', args: [entrega] });
+  },
+  alternarEntregaConcluida(id) {
+    estado.chamadas.push({ metodo: 'alternarEntregaConcluida', args: [id] });
+  },
+  removerEntrega(id) {
+    estado.chamadas.push({ metodo: 'removerEntrega', args: [id] });
   },
   registrarFimExpediente(energia, fim_real) {
     estado.chamadas.push({ metodo: 'registrarFimExpediente', args: [energia, fim_real] });
@@ -43,11 +64,29 @@ const estado = {
   recalcularDiaHoje(opts) {
     estado.chamadas.push({ metodo: 'recalcularDiaHoje', args: [opts] });
   },
+  concluirBloco(id) {
+    estado.chamadas.push({ metodo: 'concluirBloco', args: [id] });
+  },
+  reduzirBloco(id) {
+    estado.chamadas.push({ metodo: 'reduzirBloco', args: [id] });
+  },
+  microPassoBloco(id) {
+    estado.chamadas.push({ metodo: 'microPassoBloco', args: [id] });
+  },
+  moverBloco(id) {
+    estado.chamadas.push({ metodo: 'moverBloco', args: [id] });
+  },
+  ativarDiaCaotico() {
+    estado.chamadas.push({ metodo: 'ativarDiaCaotico', args: [] });
+  },
   ativarDescansoPlanejado() {
     estado.chamadas.push({ metodo: 'ativarDescansoPlanejado', args: [] });
   },
   adicionarPreferencia(texto) {
     estado.chamadas.push({ metodo: 'adicionarPreferencia', args: [texto] });
+  },
+  registrarPlaylistGerada(playlist, treinoId) {
+    estado.chamadas.push({ metodo: 'registrarPlaylistGerada', args: [playlist, treinoId] });
   },
 };
 
@@ -93,6 +132,12 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === 'expo-crypto') {
     return { url: 'ritmo-mock:///expo-crypto', shortCircuit: true };
   }
+  if (specifier === 'expo-auth-session') {
+    return { url: 'ritmo-mock:///expo-auth-session', shortCircuit: true };
+  }
+  if (specifier === 'expo-web-browser') {
+    return { url: 'ritmo-mock:///expo-web-browser', shortCircuit: true };
+  }
   if (specifier === 'react-native') {
     return { url: 'ritmo-mock:///react-native', shortCircuit: true };
   }
@@ -123,6 +168,20 @@ export async function load(url, context, nextLoad) {
   }
   if (url === 'ritmo-mock:///expo-crypto') {
     return { format: 'module', shortCircuit: true, source: MOCK_CRYPTO };
+  }
+  if (url === 'ritmo-mock:///expo-auth-session') {
+    return {
+      format: 'module',
+      shortCircuit: true,
+      source: 'export const makeRedirectUri = () => "lifeos://spotify";',
+    };
+  }
+  if (url === 'ritmo-mock:///expo-web-browser') {
+    return {
+      format: 'module',
+      shortCircuit: true,
+      source: 'export const openAuthSessionAsync = async () => ({ type: "cancel" });',
+    };
   }
   if (url === 'ritmo-mock:///react-native') {
     return { format: 'module', shortCircuit: true, source: MOCK_RN };

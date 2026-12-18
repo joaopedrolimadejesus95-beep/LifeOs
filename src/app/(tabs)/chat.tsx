@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -16,10 +17,13 @@ import { ThemedText } from '@/components/themed-text';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
-  aplicarAcoesChat,
+  aplicarAcoesChatAsync,
   enviarParaAssistente,
+  geminiConfiguradoNoCliente,
   type AcaoChat,
+  type MensagemHistoricoChat,
 } from '@/lib/interpretadorChat';
+import { abrirUrlSpotify, urlBuscaSpotify, type PlaylistGerada } from '@/lib/spotify';
 import { useRotina } from '@/stores/rotina';
 
 type Mensagem = {
@@ -27,22 +31,36 @@ type Mensagem = {
   autor: 'usuario' | 'assistente';
   texto: string;
   acoes?: AcaoChat[];
-  statusAcoes?: 'pendente' | 'confirmado' | 'descartado';
+  statusAcoes?: 'pendente' | 'aplicando' | 'confirmado' | 'descartado';
+  notasResultado?: string[];
+  playlistsCriadas?: PlaylistGerada[];
 };
 
 const MENSAGEM_INICIAL: Mensagem = {
   id: 'boas_vindas',
   autor: 'assistente',
-  texto: 'Diga sua rotina ou o que mudou hoje. Sempre mostro um resumo antes de salvar.',
+  texto:
+    'Posso montar ou alterar sua rotina, te ajudar a estudar no tempo que você tem hoje e criar playlists no Spotify para cada atividade. Sempre mostro um resumo antes de salvar.',
 };
 
 const SUGESTOES_INICIAIS = [
   'Trabalho das 8h às 17h, levo 40 min de volta',
   'Quero treinar musculação 4x e estudar Cálculo II e Redes',
+  'Cria uma playlist lo-fi para eu estudar hoje',
+];
+
+const ATALHOS_DIA = [
+  'O que tenho hoje?',
+  'Me ajuda a estudar o que tenho hoje',
+  'Cria uma playlist pro meu treino de acordo com meu gosto',
   'Hoje saio às 19h30 e tô morto',
 ];
 
-const ATALHOS_DIA = ['O que tenho hoje?', 'Hoje saio às 19h30 e tô morto', 'Dia caótico'];
+const ROTULO_ATIVIDADE: Record<'estudo' | 'treino' | 'treino_leve', string> = {
+  estudo: 'Estudo',
+  treino: 'Treino',
+  treino_leve: 'Treino leve',
+};
 
 export default function ChatScreen() {
   const tema = useTheme();
@@ -50,6 +68,7 @@ export default function ChatScreen() {
   const [enviando, setEnviando] = useState(false);
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [mensagens, setMensagens] = useState<Mensagem[]>([MENSAGEM_INICIAL]);
+  const iaAtiva = geminiConfiguradoNoCliente();
 
   const temRotina = useRotina(
     (s) => s.janelas.length > 0 || s.treinos.length > 0 || s.materias.length > 0
@@ -63,13 +82,18 @@ export default function ChatScreen() {
     const texto = (textoOpcional ?? entrada).trim();
     if (!texto || enviando) return;
 
+    const historico: MensagemHistoricoChat[] = mensagens
+      .filter((m) => m.id !== 'boas_vindas')
+      .slice(-8)
+      .map((m) => ({ autor: m.autor, texto: m.texto }));
+
     const idUser = `u_${Date.now()}`;
     setMensagens((prev) => [...prev, { id: idUser, autor: 'usuario', texto }]);
     if (!textoOpcional) setEntrada('');
     setEnviando(true);
 
     try {
-      const resp = await enviarParaAssistente(texto);
+      const resp = await enviarParaAssistente(texto, historico);
       setMensagens((prev) => [
         ...prev,
         {
@@ -85,11 +109,29 @@ export default function ChatScreen() {
     }
   };
 
-  const confirmarAcoes = (msgId: string, acoes: AcaoChat[]) => {
-    aplicarAcoesChat(acoes);
+  const confirmarAcoes = async (msgId: string, acoes: AcaoChat[]) => {
     setMensagens((prev) =>
-      prev.map((m) => (m.id === msgId ? { ...m, statusAcoes: 'confirmado' } : m))
+      prev.map((m) => (m.id === msgId ? { ...m, statusAcoes: 'aplicando' } : m))
     );
+    try {
+      const resultado = await aplicarAcoesChatAsync(acoes);
+      setMensagens((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? {
+                ...m,
+                statusAcoes: 'confirmado',
+                notasResultado: resultado.notasResultado,
+                playlistsCriadas: resultado.playlistsCriadas,
+              }
+            : m
+        )
+      );
+    } catch {
+      setMensagens((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, statusAcoes: 'pendente' } : m))
+      );
+    }
   };
 
   const descartarAcoes = (msgId: string) => {
@@ -107,7 +149,28 @@ export default function ChatScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.cabecalho}>
           <View style={styles.linhaCabecalho}>
-            <ThemedText style={styles.titulo}>Conversar</ThemedText>
+            <View style={styles.tituloWrap}>
+              <ThemedText style={styles.titulo}>Conversar</ThemedText>
+              <View
+                style={[
+                  styles.seloIa,
+                  {
+                    backgroundColor: iaAtiva ? tema.accentSoft : tema.backgroundElement,
+                    borderColor: tema.border,
+                  },
+                ]}>
+                <Ionicons
+                  name={iaAtiva ? 'sparkles' : 'flash-outline'}
+                  size={12}
+                  color={iaAtiva ? tema.accent : tema.textSecondary}
+                />
+                <ThemedText
+                  type="small"
+                  style={{ color: iaAtiva ? tema.accent : tema.textSecondary, fontSize: 12 }}>
+                  {iaAtiva ? 'Gemini conectado' : 'Modo local'}
+                </ThemedText>
+              </View>
+            </View>
             {mensagens.length > 1 ? (
               <Pressable onPress={() => setMensagens([MENSAGEM_INICIAL])} hitSlop={8}>
                 <Ionicons name="refresh-outline" size={20} color={tema.textSecondary} />
@@ -161,36 +224,107 @@ export default function ChatScreen() {
                 {msg.acoes && msg.acoes.length > 0 ? (
                   <Cartao style={styles.cardPreview} corBordaLateral={tema.accent}>
                     {msg.acoes.map((a, idx) => (
-                      <ThemedText key={idx} type="small">
-                        • {a.resumo}
-                      </ThemedText>
+                      <View key={idx} style={styles.itemAcao}>
+                        <ThemedText type="smallBold">• {a.resumo}</ThemedText>
+                        {a.tipo === 'criar_playlist_spotify' ? (
+                          <View
+                            style={[
+                              styles.playlistBox,
+                              { backgroundColor: tema.background, borderColor: tema.border },
+                            ]}>
+                            <View style={styles.playlistTopo}>
+                              <Ionicons name="musical-notes" size={14} color={tema.corpo} />
+                              <ThemedText type="smallBold" style={styles.flex1}>
+                                {a.nome}
+                              </ThemedText>
+                              <ThemedText type="small" themeColor="textSecondary">
+                                {ROTULO_ATIVIDADE[a.atividade]} · {a.estilo}
+                              </ThemedText>
+                            </View>
+                            {a.faixas.slice(0, 10).map((f, fIdx) => (
+                              <Pressable
+                                key={`${f.titulo}_${fIdx}`}
+                                onPress={() =>
+                                  void abrirUrlSpotify(urlBuscaSpotify(`${f.titulo} ${f.artista}`))
+                                }
+                                style={styles.faixaLinha}>
+                                <ThemedText type="small" themeColor="textSecondary">
+                                  {fIdx + 1}. {f.titulo} — {f.artista}
+                                </ThemedText>
+                                <Ionicons
+                                  name="open-outline"
+                                  size={12}
+                                  color={tema.textSecondary}
+                                />
+                              </Pressable>
+                            ))}
+                          </View>
+                        ) : null}
+                      </View>
                     ))}
 
-                    {msg.statusAcoes === 'pendente' ? (
+                    {msg.statusAcoes === 'pendente' || msg.statusAcoes === 'aplicando' ? (
                       <View style={styles.linhaConfirmacao}>
                         <View style={styles.flex1}>
                           <Botao
                             icone="checkmark"
-                            rotulo="Confirmar"
-                            onPress={() => confirmarAcoes(msg.id, msg.acoes!)}
+                            rotulo={
+                              msg.statusAcoes === 'aplicando' ? 'Aplicando...' : 'Confirmar'
+                            }
+                            desabilitado={msg.statusAcoes === 'aplicando'}
+                            onPress={() => void confirmarAcoes(msg.id, msg.acoes!)}
                           />
                         </View>
                         <View style={styles.flex1}>
                           <Botao
                             rotulo="Descartar"
                             variante="secundario"
+                            desabilitado={msg.statusAcoes === 'aplicando'}
                             onPress={() => descartarAcoes(msg.id)}
                           />
                         </View>
                       </View>
                     ) : (
-                      <ThemedText
-                        type="smallBold"
-                        style={{
-                          color: msg.statusAcoes === 'confirmado' ? tema.corpo : tema.textSecondary,
-                        }}>
-                        {msg.statusAcoes === 'confirmado' ? '✓ Aplicado' : 'Descartado'}
-                      </ThemedText>
+                      <View style={styles.resultadoWrap}>
+                        <ThemedText
+                          type="smallBold"
+                          style={{
+                            color:
+                              msg.statusAcoes === 'confirmado' ? tema.corpo : tema.textSecondary,
+                          }}>
+                          {msg.statusAcoes === 'confirmado' ? '✓ Aplicado' : 'Descartado'}
+                        </ThemedText>
+                        {msg.notasResultado?.map((nota, nIdx) => (
+                          <ThemedText key={nIdx} type="small" themeColor="textSecondary">
+                            {nota}
+                          </ThemedText>
+                        ))}
+                        {msg.playlistsCriadas?.map((pl) => (
+                          <View key={pl.id} style={styles.linhaBotoesPlaylist}>
+                            <View style={styles.flex1}>
+                              <Botao
+                                icone="musical-notes"
+                                rotulo={
+                                  pl.criadaNoSpotify
+                                    ? 'Abrir playlist no Spotify'
+                                    : 'Buscar no Spotify'
+                                }
+                                onPress={() => void abrirUrlSpotify(pl.uri ?? pl.webUrl)}
+                              />
+                            </View>
+                            {!pl.criadaNoSpotify ? (
+                              <View style={styles.flex1}>
+                                <Botao
+                                  icone="link-outline"
+                                  rotulo="Conectar Spotify"
+                                  variante="secundario"
+                                  onPress={() => router.push('/integracoes')}
+                                />
+                              </View>
+                            ) : null}
+                          </View>
+                        ))}
+                      </View>
                     )}
                   </Cartao>
                 ) : null}
@@ -222,7 +356,7 @@ export default function ChatScreen() {
           <TextInput
             value={entrada}
             onChangeText={setEntrada}
-            placeholder="Ex.: Hoje saio às 19h30 e tô morto..."
+            placeholder="Mude a rotina, peça ajuda nos estudos ou uma playlist..."
             placeholderTextColor={tema.textSecondary}
             onSubmitEditing={() => void enviar()}
             returnKeyType="send"
@@ -255,7 +389,17 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   linhaCabecalho: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  tituloWrap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   titulo: { fontSize: 28, lineHeight: 34, fontWeight: 700, letterSpacing: -0.4 },
+  seloIa: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
   lista: {
     paddingHorizontal: Spacing.three,
     paddingBottom: Spacing.four,
@@ -284,7 +428,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   cardPreview: { width: '100%' },
+  itemAcao: { gap: Spacing.one },
+  playlistBox: {
+    marginTop: Spacing.one,
+    padding: Spacing.two,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 4,
+  },
+  playlistTopo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  faixaLinha: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    paddingVertical: 2,
+  },
   linhaConfirmacao: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.one },
+  resultadoWrap: { gap: Spacing.one, marginTop: Spacing.one },
+  linhaBotoesPlaylist: { flexDirection: 'row', gap: Spacing.two, marginTop: Spacing.one },
   barraEntrada: {
     flexDirection: 'row',
     alignItems: 'center',

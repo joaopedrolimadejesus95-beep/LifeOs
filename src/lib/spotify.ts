@@ -2,6 +2,27 @@ import { Linking, Platform } from 'react-native';
 
 import type { TipoBloco, VersaoBloco } from '@/types/dominio';
 
+export type AtividadePlaylist = 'estudo' | 'treino' | 'treino_leve';
+
+export type FaixaSugerida = {
+  titulo: string;
+  artista: string;
+  buscaUrl: string;
+};
+
+export type PlaylistGerada = {
+  id: string;
+  nome: string;
+  atividade: AtividadePlaylist;
+  estilo: string;
+  descricao: string;
+  webUrl: string;
+  uri?: string;
+  criadaNoSpotify: boolean;
+  faixas: FaixaSugerida[];
+  criadaEm: string;
+};
+
 export type ConfigSpotify = {
   playlistEstudo: string;
   playlistTreino: string;
@@ -59,6 +80,32 @@ export function extrairRecursoSpotify(valor: string): RecursoSpotify | null {
 
 export function normalizarLinkSpotify(valor: string): string {
   return extrairRecursoSpotify(valor)?.webUrl ?? valor.trim();
+}
+
+export function urlBuscaSpotify(consulta: string): string {
+  return `https://open.spotify.com/search/${encodeURIComponent(consulta.trim())}`;
+}
+
+export async function abrirUrlSpotify(urlOuUri: string): Promise<boolean> {
+  const recurso = extrairRecursoSpotify(urlOuUri);
+  if (recurso && Platform.OS !== 'web') {
+    try {
+      const podeNativo = await Linking.canOpenURL(recurso.uri);
+      if (podeNativo) {
+        await Linking.openURL(recurso.uri);
+        return true;
+      }
+    } catch {
+      // Cai para URL web abaixo
+    }
+  }
+
+  try {
+    await Linking.openURL(recurso?.webUrl ?? urlOuUri);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function playlistParaBloco(

@@ -12,7 +12,7 @@ import {
 } from '@/lib/motor';
 import { gerarEventosParaBloco, type EventoXpLocal } from '@/lib/evolucao';
 import type { EventoIcal } from '@/lib/ical';
-import { SPOTIFY_PADRAO, type ConfigSpotify } from '@/lib/spotify';
+import { SPOTIFY_PADRAO, type ConfigSpotify, type PlaylistGerada } from '@/lib/spotify';
 import { carregarRotinaNuvem, sincronizarRotinaNuvem } from '@/lib/syncSupabase';
 import type {
   Bloco,
@@ -52,6 +52,7 @@ type DadosPersistidos = {
   entregasPontuadas: string[];
   preferencias: string[];
   integracoes: ConfigIntegracoes;
+  playlistsGeradas?: PlaylistGerada[];
 };
 
 type EstadoRotina = DadosPersistidos & {
@@ -82,6 +83,7 @@ type EstadoRotina = DadosPersistidos & {
   carregarExemplo: () => void;
   adicionarPreferencia: (texto: string) => void;
   atualizarIntegracoes: (patch: Partial<ConfigIntegracoes>) => void;
+  registrarPlaylistGerada: (playlist: PlaylistGerada, treinoId?: string) => void;
   importarEntregasIcal: (eventos: EventoIcal[]) => number;
   limparTudo: () => void;
 };
@@ -146,6 +148,7 @@ function extrairDados(s: EstadoRotina): DadosPersistidos {
     entregasPontuadas: s.entregasPontuadas ?? [],
     preferencias: s.preferencias ?? [],
     integracoes: s.integracoes ?? INTEGRACOES_PADRAO,
+    playlistsGeradas: s.playlistsGeradas ?? [],
   };
 }
 
@@ -206,6 +209,7 @@ const ESTADO_VAZIO: DadosPersistidos = {
   entregasPontuadas: [],
   preferencias: [],
   integracoes: INTEGRACOES_PADRAO,
+  playlistsGeradas: [],
 };
 
 export const useRotina = create<EstadoRotina>((set, get) => {
@@ -615,6 +619,40 @@ export const useRotina = create<EstadoRotina>((set, get) => {
       atualizar((s) => ({
         integracoes: { ...(s.integracoes ?? INTEGRACOES_PADRAO), ...patch },
       })),
+
+    registrarPlaylistGerada: (playlist, treinoId) =>
+      atualizar((s) => {
+        const playlistsGeradas = [
+          playlist,
+          ...(s.playlistsGeradas ?? []).filter((p) => p.id !== playlist.id),
+        ].slice(0, 20);
+
+        const integracoesBase = s.integracoes ?? INTEGRACOES_PADRAO;
+        let spotify = integracoesBase.spotify;
+        if (playlist.criadaNoSpotify) {
+          spotify = {
+            ...spotify,
+            ...(playlist.atividade === 'estudo' ? { playlistEstudo: playlist.webUrl } : {}),
+            ...(playlist.atividade === 'treino' ? { playlistTreino: playlist.webUrl } : {}),
+            ...(playlist.atividade === 'treino_leve'
+              ? { playlistTreinoLeve: playlist.webUrl }
+              : {}),
+          };
+        }
+
+        const treinos =
+          playlist.criadaNoSpotify && treinoId
+            ? s.treinos.map((t) =>
+                t.id === treinoId ? { ...t, playlist_spotify: playlist.webUrl } : t
+              )
+            : s.treinos;
+
+        return {
+          playlistsGeradas,
+          integracoes: { ...integracoesBase, spotify },
+          treinos,
+        };
+      }),
 
     importarEntregasIcal: (eventos) => {
       const agora = Date.now();

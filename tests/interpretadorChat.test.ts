@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   aplicarAcoesChat,
+  aplicarAcoesChatAsync,
   enviarParaAssistente,
   interpretarMensagemLocal,
   type AcaoChat,
@@ -168,5 +169,58 @@ describe('interpretadorChat.ts', () => {
         'adicionarPreferencia',
       ]
     );
+  });
+
+  it('sugere playlist personalizada e plano de estudos local conforme a rotina', async () => {
+    const estado = useRotina.getState() as unknown as {
+      materias: { id: string; nome: string; prioridade: 1 | 2 | 3 }[];
+      chamadas: { metodo: string; args: unknown[] }[];
+    };
+    estado.chamadas.length = 0;
+    estado.materias = [{ id: 'm1', nome: 'Redes', prioridade: 3 }];
+
+    const estudo = interpretarMensagemLocal('Me ajuda a estudar o que tenho hoje');
+    assert.equal(estudo.acoes.length, 0);
+    assert.match(estudo.respostaTexto, /Redes/);
+
+    const playlist = interpretarMensagemLocal('Cria uma playlist de rock pro meu treino');
+    assert.equal(playlist.acoes.length, 1);
+    assert.equal(playlist.acoes[0].tipo, 'criar_playlist_spotify');
+    if (playlist.acoes[0].tipo === 'criar_playlist_spotify') {
+      assert.equal(playlist.acoes[0].atividade, 'treino');
+      assert.match(playlist.acoes[0].estilo, /Rock/i);
+      assert.equal(playlist.acoes[0].faixas.length >= 6, true);
+    }
+
+    const resAsync = await aplicarAcoesChatAsync([
+      ...playlist.acoes,
+      {
+        tipo: 'atualizar_treino',
+        id: 't1',
+        dias_semana: [2, 4],
+        resumo: 'Mudar treino para terça e quinta',
+      },
+      {
+        tipo: 'gerenciar_bloco_hoje',
+        bloco_id: 'b1',
+        acao_bloco: 'concluir',
+        resumo: 'Concluir bloco de hoje',
+      },
+    ]);
+    assert.equal(resAsync.playlistsCriadas.length, 1);
+    assert.equal(
+      estado.chamadas.some((c) => c.metodo === 'registrarPlaylistGerada'),
+      true
+    );
+    assert.equal(
+      estado.chamadas.some((c) => c.metodo === 'atualizarTreino'),
+      true
+    );
+    assert.equal(
+      estado.chamadas.some((c) => c.metodo === 'concluirBloco'),
+      true
+    );
+
+    estado.materias = [];
   });
 });

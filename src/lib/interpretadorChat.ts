@@ -1,3 +1,6 @@
+import { calcularNivel, calcularSequencia, somarBarras } from '@/lib/evolucao';
+import { dataLocalISO, horaDeMinutos } from '@/lib/motor';
+import { urlBuscaSpotify, type AtividadePlaylist, type PlaylistGerada } from '@/lib/spotify';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
 import { useRotina } from '@/stores/rotina';
 import type { NivelEnergia } from '@/types/dominio';
@@ -20,9 +23,25 @@ export type AcaoChat =
       resumo: string;
     }
   | {
+      tipo: 'atualizar_treino';
+      id: string;
+      nome?: string;
+      duracao_completa?: number;
+      duracao_express?: number;
+      dias_semana?: number[];
+      resumo: string;
+    }
+  | {
       tipo: 'criar_materia';
       nome: string;
       prioridade: 1 | 2 | 3;
+      resumo: string;
+    }
+  | {
+      tipo: 'atualizar_materia';
+      id: string;
+      nome?: string;
+      prioridade?: 1 | 2 | 3;
       resumo: string;
     }
   | {
@@ -32,9 +51,27 @@ export type AcaoChat =
       resumo: string;
     }
   | {
+      tipo: 'concluir_entrega';
+      id: string;
+      titulo: string;
+      resumo: string;
+    }
+  | {
+      tipo: 'remover_entrega';
+      id: string;
+      titulo: string;
+      resumo: string;
+    }
+  | {
       tipo: 'reorganizar_dia';
       energia: NivelEnergia;
       fim_real?: string;
+      resumo: string;
+    }
+  | {
+      tipo: 'gerenciar_bloco_hoje';
+      bloco_id: string;
+      acao_bloco: 'concluir' | 'reduzir' | 'micro' | 'adiar';
       resumo: string;
     }
   | {
@@ -61,13 +98,37 @@ export type AcaoChat =
       tipo: 'salvar_preferencia';
       texto: string;
       resumo: string;
+    }
+  | {
+      tipo: 'criar_playlist_spotify';
+      nome: string;
+      atividade: AtividadePlaylist;
+      estilo: string;
+      descricao: string;
+      faixas: { titulo: string; artista: string }[];
+      treino_id?: string;
+      resumo: string;
     };
+
+export type MensagemHistoricoChat = {
+  autor: 'usuario' | 'assistente';
+  texto: string;
+};
 
 export type RespostaAssistente = {
   respostaTexto: string;
   acoes: AcaoChat[];
   origem: 'gemini' | 'local';
 };
+
+export type ResultadoAplicacaoChat = {
+  notasResultado: string[];
+  playlistsCriadas: PlaylistGerada[];
+};
+
+export function geminiConfiguradoNoCliente(): boolean {
+  return (process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '').trim().length > 0;
+}
 
 function normalizarHora(h: string, m?: string): string {
   return `${String(Number(h) || 0).padStart(2, '0')}:${String(Number(m) || 0).padStart(2, '0')}`;
@@ -88,7 +149,9 @@ function extrairDiasSemana(texto: string): number[] {
 
 function extrairDeslocamentoMin(lower: string): number {
   if (/meia\s+hora.*?(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i.test(lower)) return 30;
-  const matchHoras = lower.match(/(\d+)\s*h(?:ora)?s?\s*(?:de\s+)?(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i);
+  const matchHoras = lower.match(
+    /(\d+)\s*h(?:ora)?s?\s*(?:de\s+)?(?:volta|tr[âa]nsito|casa|deslocamento|[ôo]nibus)/i
+  );
   if (matchHoras) return Number(matchHoras[1]) * 60;
 
   const matchMin =
@@ -123,6 +186,161 @@ function responderConsultaHoje(): string {
   }:\n${lista}`;
 }
 
+function responderAuxilioEstudoLocal(): string {
+  const s = useRotina.getState();
+  const materias = s.materias ?? [];
+  const entregasPendentes = (s.entregas ?? []).filter((e) => !e.concluida);
+  const blocoEstudo = s.diaAtual?.blocos.find((b) => b.tipo === 'estudo' || b.tipo === 'entrega');
+  const modo = s.diaAtual?.modo ?? 'padrao';
+  const duracao = blocoEstudo?.duracao_min ?? (modo === 'sobrevivencia' ? 10 : modo === 'reduzido' ? 25 : 45);
+
+  if (materias.length === 0 && entregasPendentes.length === 0) {
+    return (
+      'Para montar seu plano de estudos de acordo com a rotina, me diga primeiro quais matérias você está cursando ou qual prova vem aí.\n' +
+      'Ex.: "Estudar Cálculo II e Redes"'
+    );
+  }
+
+  const focoPrincipal = entregasPendentes[0]?.titulo ?? materias[0]?.nome ?? 'sua matéria prioritária';
+  if (duracao <= 15) {
+    return (
+      `No seu ritmo atual (${modo}), vale focar em **${focoPrincipal}** em ${duracao} min leves:\n` +
+      `• 3 min: relembre o tópico central sem olhar anotações\n` +
+      `• ${Math.max(5, duracao - 5)} min: resolva 1 exercício curto ou leia um resumo-chave\n` +
+      `• 2 min: anote onde parou para retomar amanhã.`
+    );
+  }
+
+  const parteTeoria = Math.round(duracao * 0.35);
+  const partePratica = duracao - parteTeoria - 5;
+  return (
+    `Plano de estudo ajustado à sua rotina de hoje (${duracao} min, modo ${modo}) para **${focoPrincipal}**:\n` +
+    `• ${parteTeoria} min — revisão ativa dos conceitos principais\n` +
+    `• ${partePratica} min — prática com questões ou lista de exercícios\n` +
+    `• 5 min — fechamento anotando suas dúvidas.`
+  );
+}
+
+function sugerirPlaylistLocal(lower: string): AcaoChat {
+  const preferencias = (useRotina.getState().preferencias ?? []).join(' ').toLowerCase();
+  const combinado = `${lower} ${preferencias}`;
+
+  const atividade: AtividadePlaylist = /along|leve|caminh|express|relax|descans/i.test(lower)
+    ? 'treino_leve'
+    : /treino|academia|muscula|corrida|correr|cardio|pesado/i.test(lower)
+      ? 'treino'
+      : 'estudo';
+
+  if (atividade === 'treino') {
+    const querRock = /rock|metal|punk/i.test(combinado);
+    const querTrapRap = /rap|trap|hip[- ]?hop|funk/i.test(combinado);
+    const estilo = querRock
+      ? 'Rock & Energia Alta'
+      : querTrapRap
+        ? 'Hip-Hop, Trap & Ritmo Forte'
+        : 'Eletrônica & Treino Intenso';
+    const faixas = querRock
+      ? [
+          { titulo: 'Till I Collapse', artista: 'Eminem' },
+          { titulo: 'Numb', artista: 'Linkin Park' },
+          { titulo: 'Back In Black', artista: 'AC/DC' },
+          { titulo: 'Seven Nation Army', artista: 'The White Stripes' },
+          { titulo: 'Can’t Stop', artista: 'Red Hot Chili Peppers' },
+          { titulo: 'Killing In The Name', artista: 'Rage Against The Machine' },
+          { titulo: 'Do I Wanna Know?', artista: 'Arctic Monkeys' },
+          { titulo: 'Tempo Perdido', artista: 'Legião Urbana' },
+        ]
+      : querTrapRap
+        ? [
+            { titulo: 'HUMBLE.', artista: 'Kendrick Lamar' },
+            { titulo: 'POWER', artista: 'Kanye West' },
+            { titulo: 'Lose Yourself', artista: 'Eminem' },
+            { titulo: 'SICKO MODE', artista: 'Travis Scott' },
+            { titulo: 'Vida Loka, Pt. 1', artista: 'Racionais MC’s' },
+            { titulo: 'Industry Baby', artista: 'Lil Nas X' },
+            { titulo: 'Stronger', artista: 'Kanye West' },
+            { titulo: 'God’s Plan', artista: 'Drake' },
+          ]
+        : [
+            { titulo: 'Titanium', artista: 'David Guetta' },
+            { titulo: 'Levels', artista: 'Avicii' },
+            { titulo: 'Blinding Lights', artista: 'The Weeknd' },
+            { titulo: 'One More Time', artista: 'Daft Punk' },
+            { titulo: 'Don’t You Worry Child', artista: 'Swedish House Mafia' },
+            { titulo: 'Alok & Zeeba - Hear Me Now', artista: 'Alok' },
+            { titulo: 'Animals', artista: 'Martin Garrix' },
+            { titulo: 'Turn Down for What', artista: 'DJ Snake' },
+          ];
+
+    return {
+      tipo: 'criar_playlist_spotify',
+      nome: `LifeOs · ${estilo}`,
+      atividade,
+      estilo,
+      descricao: `Playlist criada pelo LifeOs para treino (${estilo}).`,
+      faixas,
+      resumo: `Playlist "${`LifeOs · ${estilo}`}" (${faixas.length} faixas) para treino`,
+    };
+  }
+
+  if (atividade === 'treino_leve') {
+    const estilo = 'Groove Leve & Mobilidade';
+    const faixas = [
+      { titulo: 'Sunflower', artista: 'Post Malone' },
+      { titulo: 'Electric Feel', artista: 'MGMT' },
+      { titulo: 'Heat Waves', artista: 'Glass Animals' },
+      { titulo: 'Put Your Records On', artista: 'Corinne Bailey Rae' },
+      { titulo: 'Levitating', artista: 'Dua Lipa' },
+      { titulo: 'Céu Azul', artista: 'Charlie Brown Jr.' },
+      { titulo: 'Better Together', artista: 'Jack Johnson' },
+      { titulo: 'Get Lucky', artista: 'Daft Punk' },
+    ];
+    return {
+      tipo: 'criar_playlist_spotify',
+      nome: 'LifeOs · Treino Leve',
+      atividade,
+      estilo,
+      descricao: 'Playlist criada pelo LifeOs para dias reduzidos, caminhada ou alongamento.',
+      faixas,
+      resumo: `Playlist "LifeOs · Treino Leve" (${faixas.length} faixas) para treino leve`,
+    };
+  }
+
+  const querMpbIndie = /mpb|indie|ac[úu]st|viol[ãa]o|calmo/i.test(combinado);
+  const estilo = querMpbIndie ? 'Indie & Acústico Suave' : 'Lo-Fi & Foco Profundo';
+  const faixas = querMpbIndie
+    ? [
+        { titulo: 'Velha Infância', artista: 'Tribalistas' },
+        { titulo: 'Oração ao Tempo', artista: 'Caetano Veloso' },
+        { titulo: 'Pra Você Guardei o Amor', artista: 'Nando Reis' },
+        { titulo: 'Banana Pancakes', artista: 'Jack Johnson' },
+        { titulo: 'Bloom', artista: 'The Paper Kites' },
+        { titulo: 'Holocene', artista: 'Bon Iver' },
+        { titulo: 'De Janeiro a Janeiro', artista: 'Roberta Campos' },
+        { titulo: 'Flightless Bird, American Mouth', artista: 'Iron & Wine' },
+      ]
+    : [
+        { titulo: 'Snowman', artista: 'WYS' },
+        { titulo: 'Affection', artista: 'Jinsang' },
+        { titulo: 'Nuvole Bianche', artista: 'Ludovico Einaudi' },
+        { titulo: 'Feather', artista: 'Nujabes' },
+        { titulo: 'Aruarian Dance', artista: 'Nujabes' },
+        { titulo: 'River Flows in You', artista: 'Yiruma' },
+        { titulo: 'Time', artista: 'Hans Zimmer' },
+        { titulo: 'Gymnopédie No. 1', artista: 'Erik Satie' },
+      ];
+
+  return {
+    tipo: 'criar_playlist_spotify',
+    nome: `LifeOs · ${estilo}`,
+    atividade: 'estudo',
+    estilo,
+    descricao: `Playlist criada pelo LifeOs para estudos (${estilo}).`,
+    faixas,
+    resumo: `Playlist "LifeOs · ${estilo}" (${faixas.length} faixas) para estudos`,
+  };
+}
+
 /**
  * Interpretador local para funcionar offline e no modo demonstração.
  * Transforma linguagem natural em ações estruturadas que o usuário confirma antes de salvar.
@@ -132,8 +350,18 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
   const lower = texto.toLowerCase();
   const acoes: AcaoChat[] = [];
 
+  const pedidoAjudaEstudo =
+    /(me ajuda|como estud|plano de estud|revisar|o que estud|explica|quest[õo]es)/i.test(lower);
+  const pedidoPlaylist = /(playlist|spotify|m[úu]sica\s+para|som\s+para|trilha\s+para)/i.test(
+    lower
+  );
+
   // 0. Consulta sobre o dia atual
-  if (/(o que tenho hoje|como est[áa] meu dia|qual meu modo|resumo de hoje)/i.test(lower)) {
+  if (
+    !pedidoAjudaEstudo &&
+    !pedidoPlaylist &&
+    /(o que tenho hoje|como est[áa] meu dia|qual meu modo|resumo de hoje)/i.test(lower)
+  ) {
     return {
       respostaTexto: responderConsultaHoje(),
       acoes: [],
@@ -253,9 +481,10 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
     });
   }
 
-  // 6. Treino (se não for comando de remoção)
+  // 6. Treino (se não for remoção nem pedido exclusivo de playlist)
   if (
     !matchRemTreino &&
+    !pedidoPlaylist &&
     /(treino|treinar|academia|muscula[çc][ãa]o|corrida|correr|pilates|nata[çc][ãa]o|caminhada)/i.test(
       lower
     )
@@ -323,9 +552,15 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
     });
   }
 
-  // 8. Matérias (suporta múltiplas separadas por vírgula ou "e", se não for remoção)
+  // 8. Matérias (suporta múltiplas separadas por vírgula ou "e", se não for remoção nem pedido de ajuda/playlist)
   const matchMateria = texto.match(/(?:estudar|mat[ée]ria(?:s)?(?:\s+de)?)\s+([^.!?]+)/i);
-  if (!matchRemMateria && matchMateria && !/para estudar|de estudar/i.test(lower)) {
+  if (
+    !matchRemMateria &&
+    !pedidoPlaylist &&
+    !pedidoAjudaEstudo &&
+    matchMateria &&
+    !/para estudar|de estudar/i.test(lower)
+  ) {
     const nomes = separarListaNomes(matchMateria[1]);
     const prioridade: 1 | 2 | 3 = /urgent|important|dif[íi]cil|prioridade/i.test(lower) ? 3 : 2;
     for (const nome of nomes) {
@@ -338,8 +573,13 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
     }
   }
 
-  // 9. Preferência explícita
-  if (/(nunca|sempre|prefiro|evit[eo])/i.test(lower) && acoes.length === 0) {
+  // 9. Playlist no Spotify
+  if (pedidoPlaylist) {
+    acoes.push(sugerirPlaylistLocal(lower));
+  }
+
+  // 10. Preferência explícita
+  if (/(nunca|sempre|prefiro|evit[eo]|gosto de|curto)/i.test(lower) && acoes.length === 0) {
     acoes.push({
       tipo: 'salvar_preferencia',
       texto,
@@ -347,10 +587,19 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
     });
   }
 
+  // 11. Auxílio nos estudos no modo local
+  if (acoes.length === 0 && pedidoAjudaEstudo) {
+    return {
+      respostaTexto: responderAuxilioEstudoLocal(),
+      acoes: [],
+      origem: 'local',
+    };
+  }
+
   if (acoes.length === 0) {
     return {
       respostaTexto:
-        'Não consegui identificar uma alteração exata. Tente algo como:\n• "Trabalho das 8h às 17h, levo 40 min de volta"\n• "Quero treinar musculação 4x e estudar Cálculo II e Redes"\n• "Hoje saio às 19h30 e tô morto"\n• "O que tenho hoje?"',
+        'Não consegui identificar uma alteração exata. Tente algo como:\n• "Trabalho das 8h às 17h, levo 40 min de volta"\n• "Quero treinar musculação 4x e estudar Cálculo II e Redes"\n• "Cria uma playlist de rock pro meu treino"\n• "Me ajuda a estudar pro que tenho hoje"',
       acoes: [],
       origem: 'local',
     };
@@ -363,22 +612,70 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
   };
 }
 
-export async function enviarParaAssistente(mensagem: string): Promise<RespostaAssistente> {
+async function montarContextoRico() {
   const s = useRotina.getState();
-  const contexto = {
+  const agora = new Date();
+  const diasSemana = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const hojeISO = dataLocalISO(agora);
+
+  const eventosXp = s.eventosXp ?? [];
+  const barras = somarBarras(eventosXp);
+  const totalXp = barras.foco + barras.corpo + barras.consistencia;
+  const nivelInfo = calcularNivel(totalXp);
+
+  let spotifyConectado = false;
+  let gostoMusical = null;
+  try {
+    const auth = await import('@/lib/spotifyAuth');
+    const token = await auth.lerTokenSpotify();
+    spotifyConectado = Boolean(token);
+    if (spotifyConectado) {
+      gostoMusical = await auth.obterGostoMusicalSpotify();
+    }
+  } catch {
+    // Ambiente de teste ou sem Spotify configurado
+  }
+
+  return {
+    agora: {
+      dataISO: hojeISO,
+      horaAtual: horaDeMinutos(agora.getHours() * 60 + agora.getMinutes()),
+      diaSemanaNumero: agora.getDay(),
+      diaSemanaNome: diasSemana[agora.getDay()],
+    },
     janelas: s.janelas,
     treinos: s.treinos,
     materias: s.materias,
-    preferencias: s.preferencias,
+    entregas: s.entregas ?? [],
+    preferencias: s.preferencias ?? [],
     diaAtual: s.diaAtual,
+    evolucao: {
+      sequenciaDias: calcularSequencia(eventosXp, hojeISO),
+      nivel: nivelInfo.nivel,
+      xpTotal: totalXp,
+      blocosConcluidosHoje: (s.diaAtual?.blocos ?? []).filter((b) => b.status === 'concluido')
+        .length,
+    },
+    spotify: {
+      conectado: spotifyConectado,
+      gostoMusical,
+      playlistsAtuais: s.integracoes?.spotify,
+    },
   };
+}
+
+export async function enviarParaAssistente(
+  mensagem: string,
+  historico?: MensagemHistoricoChat[]
+): Promise<RespostaAssistente> {
+  const contexto = await montarContextoRico();
 
   if (supabaseConfigurado) {
     const { data: sessaoData } = await supabase.auth.getSession();
     if (sessaoData.session) {
       try {
         const { data, error } = await supabase.functions.invoke('chat-rotina', {
-          body: { mensagem, contexto },
+          body: { mensagem, contexto, historico },
         });
         if (!error && data && Array.isArray(data.acoes)) {
           return {
@@ -397,7 +694,7 @@ export async function enviarParaAssistente(mensagem: string): Promise<RespostaAs
   if (geminiKeyLocal) {
     try {
       const { chamarGeminiDireto } = await import('@/lib/geminiChat');
-      return await chamarGeminiDireto(geminiKeyLocal, mensagem, contexto);
+      return await chamarGeminiDireto(geminiKeyLocal, mensagem, contexto, historico);
     } catch {
       // Cai para o interpretador local se houver erro de rede/chave
     }
@@ -406,7 +703,7 @@ export async function enviarParaAssistente(mensagem: string): Promise<RespostaAs
   return interpretarMensagemLocal(mensagem);
 }
 
-/** Aplica um lote de ações confirmadas pelo usuário na store da rotina */
+/** Aplica um lote de ações síncronas confirmadas pelo usuário na store da rotina */
 export function aplicarAcoesChat(acoes: AcaoChat[]) {
   const s = useRotina.getState();
   for (const acao of acoes) {
@@ -427,33 +724,127 @@ export function aplicarAcoesChat(acoes: AcaoChat[]) {
           dias_semana: acao.dias_semana,
         });
         break;
+      case 'atualizar_treino':
+        s.atualizarTreino?.(acao.id, {
+          ...(acao.nome !== undefined ? { nome: acao.nome } : {}),
+          ...(acao.duracao_completa !== undefined ? { duracao_completa: acao.duracao_completa } : {}),
+          ...(acao.duracao_express !== undefined ? { duracao_express: acao.duracao_express } : {}),
+          ...(acao.dias_semana !== undefined ? { dias_semana: acao.dias_semana } : {}),
+        });
+        break;
       case 'criar_materia':
         s.adicionarMateria({ nome: acao.nome, prioridade: acao.prioridade });
+        break;
+      case 'atualizar_materia':
+        s.atualizarMateria?.(acao.id, {
+          ...(acao.nome !== undefined ? { nome: acao.nome } : {}),
+          ...(acao.prioridade !== undefined ? { prioridade: acao.prioridade } : {}),
+        });
         break;
       case 'criar_entrega': {
         const prazo = new Date(Date.now() + acao.dias_prazo * 24 * 60 * 60 * 1000).toISOString();
         s.adicionarEntrega({ titulo: acao.titulo, prazo, concluida: false });
         break;
       }
+      case 'concluir_entrega':
+        s.alternarEntregaConcluida?.(acao.id);
+        break;
+      case 'remover_entrega':
+        s.removerEntrega?.(acao.id);
+        break;
       case 'reorganizar_dia':
         if (acao.fim_real) s.registrarFimExpediente(acao.energia, acao.fim_real);
         else s.recalcularDiaHoje({ energia: acao.energia });
         break;
+      case 'gerenciar_bloco_hoje':
+        if (acao.acao_bloco === 'concluir') s.concluirBloco?.(acao.bloco_id);
+        else if (acao.acao_bloco === 'reduzir') s.reduzirBloco?.(acao.bloco_id);
+        else if (acao.acao_bloco === 'micro') s.microPassoBloco?.(acao.bloco_id);
+        else if (acao.acao_bloco === 'adiar') s.moverBloco?.(acao.bloco_id);
+        break;
       case 'dia_caotico':
-        s.ativarDiaCaotico();
+        s.ativarDiaCaotico?.();
         break;
       case 'descanso_planejado':
         s.ativarDescansoPlanejado();
         break;
       case 'remover_materia':
-        s.removerMateria(acao.id);
+        s.removerMateria?.(acao.id);
         break;
       case 'remover_treino':
-        s.removerTreino(acao.id);
+        s.removerTreino?.(acao.id);
         break;
       case 'salvar_preferencia':
         s.adicionarPreferencia(acao.texto);
         break;
     }
   }
+}
+
+/** Aplica ações da rotina e executa integrações assíncronas como criação real de playlist no Spotify */
+export async function aplicarAcoesChatAsync(acoes: AcaoChat[]): Promise<ResultadoAplicacaoChat> {
+  aplicarAcoesChat(acoes);
+
+  const notasResultado: string[] = [];
+  const playlistsCriadas: PlaylistGerada[] = [];
+  const s = useRotina.getState();
+
+  for (const acao of acoes) {
+    if (acao.tipo !== 'criar_playlist_spotify') continue;
+
+    let resultado = {
+      criadaNoSpotify: false,
+      id: undefined as string | undefined,
+      nome: acao.nome,
+      webUrl: urlBuscaSpotify(`${acao.nome} ${acao.faixas[0]?.artista ?? ''}`.trim()),
+      uri: undefined as string | undefined,
+      faixasAdicionadas: 0,
+      aviso: 'Playlist salva no app.',
+    };
+
+    try {
+      const { criarPlaylistSpotifyPersonalizada } = await import('@/lib/spotifyAuth');
+      const resSpotify = await criarPlaylistSpotifyPersonalizada({
+        nome: acao.nome,
+        descricao: acao.descricao,
+        faixas: acao.faixas,
+      });
+      resultado = {
+        ...resultado,
+        ...resSpotify,
+      };
+    } catch {
+      // Mantém fallback local
+    }
+
+    const playlistSalva: PlaylistGerada = {
+      id: resultado.id ?? `pl_${Date.now().toString(36)}`,
+      nome: resultado.nome,
+      atividade: acao.atividade,
+      estilo: acao.estilo,
+      descricao: acao.descricao,
+      webUrl: resultado.webUrl,
+      uri: resultado.uri,
+      criadaNoSpotify: resultado.criadaNoSpotify,
+      faixas: acao.faixas.map((f) => ({
+        titulo: f.titulo,
+        artista: f.artista,
+        buscaUrl: urlBuscaSpotify(`${f.titulo} ${f.artista}`),
+      })),
+      criadaEm: new Date().toISOString(),
+    };
+
+    s.registrarPlaylistGerada?.(playlistSalva, acao.treino_id);
+    playlistsCriadas.push(playlistSalva);
+
+    if (resultado.criadaNoSpotify) {
+      notasResultado.push(
+        `✓ Playlist "${playlistSalva.nome}" criada na sua conta Spotify com ${resultado.faixasAdicionadas} faixa(s) e vinculada!`
+      );
+    } else if (resultado.aviso) {
+      notasResultado.push(resultado.aviso);
+    }
+  }
+
+  return { notasResultado, playlistsCriadas };
 }

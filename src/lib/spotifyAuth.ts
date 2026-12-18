@@ -13,6 +13,13 @@ export type SpotifyToken = {
   access_token: string;
   refresh_token?: string;
   expira_em: number;
+  scope?: string;
+};
+
+export type GostoMusicalSpotify = {
+  artistas: string[];
+  generos: string[];
+  faixasFavoritas: string[];
 };
 
 export type SpotifyPlaylistResumo = {
@@ -74,6 +81,9 @@ export async function conectarSpotifyPKCE(): Promise<SpotifyToken> {
   const redirectUri = makeRedirectUri({ scheme: 'lifeos', path: 'spotify' });
   const scopes = [
     'playlist-read-private',
+    'playlist-modify-private',
+    'playlist-modify-public',
+    'user-top-read',
     'user-modify-playback-state',
     'user-read-playback-state',
   ].join(' ');
@@ -114,6 +124,7 @@ export async function conectarSpotifyPKCE(): Promise<SpotifyToken> {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expira_em: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+    scope: data.scope,
   };
   await salvarToken(token);
   return token;
@@ -141,6 +152,7 @@ async function obterTokenValido(): Promise<string | null> {
     access_token: data.access_token,
     refresh_token: data.refresh_token ?? atual.refresh_token,
     expira_em: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+    scope: data.scope ?? atual.scope,
   };
   await salvarToken(novo);
   return novo.access_token;
@@ -197,4 +209,210 @@ export async function controlarPlayerSpotify(acao: 'pause' | 'next'): Promise<bo
     headers: { Authorization: `Bearer ${token}` },
   });
   return res.ok || res.status === 204;
+}
+
+/** Lê artistas, gêneros e músicas mais ouvidas do usuário quando conectado */
+export async function obterGostoMusicalSpotify(): Promise<GostoMusicalSpotify | null> {
+  const token = await obterTokenValido();
+  if (!token) return null;
+
+  try {
+    const [artistasRes, faixasRes] = await Promise.all([
+      fetch('https://api.spotify.com/v1/me/top/artists?limit=6&time_range=medium_term', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      fetch('https://api.spotify.com/v1/me/top/tracks?limit=5&time_range=medium_term', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    ]);
+
+    if (!artistasRes.ok && !faixasRes.ok) return null;
+
+    const artistasData = artistasRes.ok ? await artistasRes.json() : { items: [] };
+    const faixasData = faixasRes.ok ? await faixasRes.json() : { items: [] };
+
+    const artistas: string[] = [];
+    const generosSet = new Set<string>();
+    for (const a of (artistasData.items ?? []) as { name?: string; genres?: string[] }[]) {
+      if (a.name) artistas.push(a.name);
+      for (const g of a.genres ?? []) {
+        if (generosSet.size < 8) generosSet.add(g);
+      }
+    }
+
+    const faixasFavoritas: string[] = (
+      (faixasData.items ?? []) as { name?: string; artists?: { name?: string }[] }[]
+    )
+      .filter((t) => t.name)
+      .map((t) => `${t.name} - ${t.artists?.[0]?.name ?? ''}`.replace(/\s+-\s+$/, ''));
+
+    if (artistas.length === 0 && generosSet.size === 0 && faixasFavoritas.length === 0) {
+      return null;
+    }
+
+    return {
+      artistas,
+      generos: Array.from(generosSet),
+      faixasFavoritas,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export type ResultadoCriacaoPlaylist = {
+  criadaNoSpotify: boolean;
+  id?: string;
+  nome: string;
+  webUrl: string;
+  uri?: string;
+  faixasAdicionadas: number;
+  precisaReconectar?: boolean;
+  aviso?: string;
+};
+
+/**
+ * Cria uma playlist real na conta Spotify do usuário, busca as faixas sugeridas e as adiciona.
+ * Quando o Spotify não está conectado ou falta permissão, retorna fallback seguro sem quebrar.
+ */
+export async function criarPlaylistSpotifyPersonalizada(params: {
+  nome: string;
+  descricao?: string;
+  faixas: { titulo: string; artista?: string }[];
+  publica?: boolean;
+}): Promise<ResultadoCriacaoPlaylist> {
+  const consultaFallback = `${params.nome} ${params.faixas[0]?.artista ?? ''}`.trim();
+  const webFallback = `https://open.spotify.com/search/${encodeURIComponent(consultaFallback)}`;
+
+  const token = await obterTokenValido();
+  if (!token) {
+    return {
+      criadaNoSpotify: false,
+      nome: params.nome,
+      webUrl: webFallback,
+      faixasAdicionadas: 0,
+      aviso: 'Spotify não conectado. Salvei as faixas sugeridas no app para você ouvir ou conectar em Integrações.',
+    };
+  }
+
+  try {
+    const meRes = await fetch('https://api.spotify.com/v1/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!meRes.ok) {
+      return {
+        criadaNoSpotify: false,
+        nome: params.nome,
+        webUrl: webFallback,
+        faixasAdicionadas: 0,
+        precisaReconectar: meRes.status === 401 || meRes.status === 403,
+        aviso: 'Não foi possível validar sua conta Spotify. Reconecte em Integrações.',
+      };
+    }
+    const me = (await meRes.json()) as { id?: string };
+    if (!me.id) {
+      return {
+        criadaNoSpotify: false,
+        nome: params.nome,
+        webUrl: webFallback,
+        faixasAdicionadas: 0,
+        aviso: 'Perfil Spotify inválido.',
+      };
+    }
+
+    const createRes = await fetch(
+      `https://api.spotify.com/v1/users/${encodeURIComponent(me.id)}/playlists`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: params.nome.slice(0, 100),
+          description: (params.descricao || 'Criada pelo LifeOs conforme sua rotina e gosto musical').slice(0, 300),
+          public: Boolean(params.publica),
+        }),
+      }
+    );
+
+    if (createRes.status === 403 || createRes.status === 401) {
+      return {
+        criadaNoSpotify: false,
+        nome: params.nome,
+        webUrl: webFallback,
+        faixasAdicionadas: 0,
+        precisaReconectar: true,
+        aviso: 'Reconecte sua conta Spotify em Integrações para liberar a permissão de criar playlists.',
+      };
+    }
+
+    if (!createRes.ok) {
+      return {
+        criadaNoSpotify: false,
+        nome: params.nome,
+        webUrl: webFallback,
+        faixasAdicionadas: 0,
+        aviso: `Spotify retornou erro ${createRes.status} ao criar a playlist.`,
+      };
+    }
+
+    const playlist = (await createRes.json()) as {
+      id: string;
+      name: string;
+      uri: string;
+      external_urls?: { spotify?: string };
+    };
+
+    const lote = params.faixas.slice(0, 15);
+    const urisEncontradas = await Promise.all(
+      lote.map(async (f) => {
+        const q = [f.titulo, f.artista].filter(Boolean).join(' ').trim();
+        if (!q) return null;
+        try {
+          const buscaRes = await fetch(
+            `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=track&limit=1`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (!buscaRes.ok) return null;
+          const buscaData = (await buscaRes.json()) as {
+            tracks?: { items?: { uri?: string }[] };
+          };
+          return buscaData.tracks?.items?.[0]?.uri ?? null;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const urisUnicas = Array.from(new Set(urisEncontradas.filter((u): u is string => Boolean(u))));
+
+    if (urisUnicas.length > 0) {
+      await fetch(`https://api.spotify.com/v1/playlists/${encodeURIComponent(playlist.id)}/tracks`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ uris: urisUnicas }),
+      });
+    }
+
+    return {
+      criadaNoSpotify: true,
+      id: playlist.id,
+      nome: playlist.name,
+      uri: playlist.uri,
+      webUrl: playlist.external_urls?.spotify ?? `https://open.spotify.com/playlist/${playlist.id}`,
+      faixasAdicionadas: urisUnicas.length,
+    };
+  } catch {
+    return {
+      criadaNoSpotify: false,
+      nome: params.nome,
+      webUrl: webFallback,
+      faixasAdicionadas: 0,
+      aviso: 'Sem conexão com o Spotify no momento. Faixas salvas localmente no app.',
+    };
+  }
 }

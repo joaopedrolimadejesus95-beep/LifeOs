@@ -8,6 +8,7 @@ import {
   normalizarLinkSpotify,
   playlistParaBloco,
   SPOTIFY_PADRAO,
+  urlBuscaSpotify,
 } from '@/lib/spotify';
 
 describe('spotify.ts', () => {
@@ -83,5 +84,12 @@ describe('spotify.ts', () => {
     const r2 = await abrirPlaylistSpotify('treino', SPOTIFY_PADRAO, 'completa');
     assert.equal(r2.aberto, true);
     assert.equal(r2.url, 'https://open.spotify.com/playlist/37i9dQZF1DX76Wlfdnj7AP');
+  });
+
+  it('gera URL de busca segura no Spotify para faixas sugeridas', () => {
+    assert.equal(
+      urlBuscaSpotify('Nujabes Feather'),
+      'https://open.spotify.com/search/Nujabes%20Feather'
+    );
   });
 });
