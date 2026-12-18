@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { Botao, Cartao } from '@/components/cartao';
@@ -10,7 +10,15 @@ import { useTheme } from '@/hooks/use-theme';
 import { calcularSequencia } from '@/lib/evolucao';
 import { importarIcalPorUrl, parsearIcal } from '@/lib/ical';
 import { formatarJanelaTrabalho } from '@/lib/motor';
-import { abrirPlaylistSpotify } from '@/lib/spotify';
+import { abrirPlaylistSpotify, extrairRecursoSpotify } from '@/lib/spotify';
+import {
+  conectarSpotifyPKCE,
+  desconectarSpotify,
+  lerTokenSpotify,
+  listarMinhasPlaylistsSpotify,
+  spotifyOAuthConfigurado,
+  type SpotifyPlaylistResumo,
+} from '@/lib/spotifyAuth';
 import { supabase, supabaseConfigurado } from '@/lib/supabase';
 import { useRotina } from '@/stores/rotina';
 import { ROTULO_MODO } from '@/types/dominio';
@@ -28,7 +36,14 @@ export default function IntegracoesScreen() {
 
   const [playEstudo, setPlayEstudo] = useState(integracoes.spotify.playlistEstudo);
   const [playTreino, setPlayTreino] = useState(integracoes.spotify.playlistTreino);
+  const [playTreinoLeve, setPlayTreinoLeve] = useState(integracoes.spotify.playlistTreinoLeve ?? '');
+  const [spotifyConectado, setSpotifyConectado] = useState(false);
+  const [minhasPlaylists, setMinhasPlaylists] = useState<SpotifyPlaylistResumo[]>([]);
   const [statusSpotify, setStatusSpotify] = useState<string | null>(null);
+
+  useEffect(() => {
+    void lerTokenSpotify().then((t) => setSpotifyConectado(Boolean(t)));
+  }, []);
 
   const [emailDestino, setEmailDestino] = useState(integracoes.emailResumo.destino);
   const [emailHorario, setEmailHorario] = useState(integracoes.emailResumo.horario);
@@ -92,13 +107,47 @@ export default function IntegracoesScreen() {
   };
 
   const salvarSpotify = () => {
+    const campos = [
+      { nome: 'Estudo', val: playEstudo },
+      { nome: 'Treino', val: playTreino },
+      ...(playTreinoLeve.trim() ? [{ nome: 'Treino Leve', val: playTreinoLeve }] : []),
+    ];
+    for (const c of campos) {
+      if (c.val.trim() && !extrairRecursoSpotify(c.val)) {
+        setStatusSpotify(`Link inválido em "${c.nome}". Cole um link ou URI do Spotify.`);
+        return;
+      }
+    }
     atualizarIntegracoes({
       spotify: {
         playlistEstudo: playEstudo.trim(),
         playlistTreino: playTreino.trim(),
+        playlistTreinoLeve: playTreinoLeve.trim(),
       },
     });
-    setStatusSpotify('✓ Playlists salvas. Elas aparecem na tela de Foco.');
+    setStatusSpotify('✓ Playlists salvas. Elas abrem direto da tela de Foco.');
+  };
+
+  const conectarContaSpotify = async () => {
+    setStatusSpotify(null);
+    try {
+      await conectarSpotifyPKCE();
+      setSpotifyConectado(true);
+      const listas = await listarMinhasPlaylistsSpotify();
+      setMinhasPlaylists(listas);
+      setStatusSpotify(`✓ Conta conectada! ${listas.length} playlist(s) carregadas.`);
+    } catch (e) {
+      setStatusSpotify(e instanceof Error ? e.message : 'Falha ao conectar ao Spotify.');
+    }
+  };
+
+  const carregarPlaylistsConta = async () => {
+    try {
+      const listas = await listarMinhasPlaylistsSpotify();
+      setMinhasPlaylists(listas);
+    } catch (e) {
+      setStatusSpotify(e instanceof Error ? e.message : 'Não foi possível listar playlists.');
+    }
   };
 
   const salvarEmail = () => {
@@ -229,11 +278,22 @@ export default function IntegracoesScreen() {
           style={estiloInput}
         />
         <ThemedText type="small" themeColor="textSecondary">
-          Playlist para Treino:
+          Playlist para Treino Completo:
         </ThemedText>
         <TextInput
           value={playTreino}
           onChangeText={setPlayTreino}
+          placeholder="https://open.spotify.com/playlist/..."
+          placeholderTextColor={tema.textSecondary}
+          autoCapitalize="none"
+          style={estiloInput}
+        />
+        <ThemedText type="small" themeColor="textSecondary">
+          Playlist para Treino Leve (Modo Reduzido / Sobrevivência):
+        </ThemedText>
+        <TextInput
+          value={playTreinoLeve}
+          onChangeText={setPlayTreinoLeve}
           placeholder="https://open.spotify.com/playlist/..."
           placeholderTextColor={tema.textSecondary}
           autoCapitalize="none"
@@ -251,11 +311,76 @@ export default function IntegracoesScreen() {
                 void abrirPlaylistSpotify('estudo', {
                   playlistEstudo: playEstudo,
                   playlistTreino: playTreino,
+                  playlistTreinoLeve: playTreinoLeve,
                 })
               }
             />
           </View>
         </View>
+        <Botao
+          rotulo="Testar treino"
+          variante="secundario"
+          onPress={() =>
+            void abrirPlaylistSpotify('treino', {
+              playlistEstudo: playEstudo,
+              playlistTreino: playTreino,
+              playlistTreinoLeve: playTreinoLeve,
+            })
+          }
+        />
+        {spotifyOAuthConfigurado ? (
+          <View style={styles.linha}>
+            <View style={styles.flex1}>
+              <Botao
+                rotulo={spotifyConectado ? 'Escolher das minhas playlists' : 'Conectar conta Spotify'}
+                variante="secundario"
+                onPress={() =>
+                  void (spotifyConectado ? carregarPlaylistsConta() : conectarContaSpotify())
+                }
+              />
+            </View>
+            {spotifyConectado ? (
+              <Pressable
+                onPress={() => {
+                  void desconectarSpotify();
+                  setSpotifyConectado(false);
+                  setMinhasPlaylists([]);
+                }}
+                style={[styles.chip, { backgroundColor: tema.backgroundSelected, justifyContent: 'center' }]}>
+                <ThemedText type="small">Desconectar</ThemedText>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {minhasPlaylists.length > 0 ? (
+          <View style={{ gap: Spacing.one }}>
+            <ThemedText type="smallBold">Suas playlists (toque para definir):</ThemedText>
+            {minhasPlaylists.map((pl) => (
+              <View key={pl.id} style={[styles.previaEmail, { backgroundColor: tema.background }]}>
+                <ThemedText type="smallBold">
+                  {pl.name} ({pl.tracksTotal} faixas)
+                </ThemedText>
+                <View style={styles.linhaChips}>
+                  <Pressable
+                    onPress={() => setPlayEstudo(pl.webUrl)}
+                    style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
+                    <ThemedText type="small">Usar em Estudo</ThemedText>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setPlayTreino(pl.webUrl)}
+                    style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
+                    <ThemedText type="small">Usar em Treino</ThemedText>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setPlayTreinoLeve(pl.webUrl)}
+                    style={[styles.chip, { backgroundColor: tema.backgroundSelected }]}>
+                    <ThemedText type="small">Treino Leve</ThemedText>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : null}
         {statusSpotify ? (
           <ThemedText type="small" themeColor="textSecondary">
             {statusSpotify}

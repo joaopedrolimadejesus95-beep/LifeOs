@@ -7,7 +7,8 @@ import { Botao } from '@/components/cartao';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { abrirPlaylistSpotify } from '@/lib/spotify';
+import { abrirPlaylistSpotify, extrairRecursoSpotify, playlistParaBloco } from '@/lib/spotify';
+import { controlarPlayerSpotify, tocarPlaylistSpotifyApi } from '@/lib/spotifyAuth';
 import { useRotina } from '@/stores/rotina';
 
 /** Timer calmo: barra suave sem segundos correndo, com nota rápida de onde parou */
@@ -24,6 +25,7 @@ export default function FocoScreen() {
   const [rodando, setRodando] = useState(false);
   const [decorrido, setDecorrido] = useState(0); // segundos
   const [nota, setNota] = useState(bloco?.nota ?? '');
+  const [playerAtivo, setPlayerAtivo] = useState(false);
   const inicioSessaoMs = useRef<number | null>(null);
   const acumuladoAntesSeg = useRef(0);
 
@@ -48,7 +50,22 @@ export default function FocoScreen() {
 
     atualizar();
     const id = setInterval(atualizar, 1000);
-    return () => clearInterval(id);
+    const tocarSpotify = async () => {
+    const tipo = bloco?.tipo ?? 'estudo';
+    const versao = bloco?.versao ?? 'completa';
+    const url = playlistParaBloco(tipo, integracoes.spotify, versao);
+    const recurso = extrairRecursoSpotify(url);
+    if (recurso) {
+      const tocouViaApi = await tocarPlaylistSpotifyApi(recurso.uri);
+      if (tocouViaApi) {
+        setPlayerAtivo(true);
+        return;
+      }
+    }
+    await abrirPlaylistSpotify(tipo, integracoes.spotify, versao);
+  };
+
+  return () => clearInterval(id);
   }, [rodando, duracaoMin]);
 
   const progresso = decorrido / (duracaoMin * 60);
@@ -67,6 +84,21 @@ export default function FocoScreen() {
       salvarNotaBloco(bloco.id, nota.trim());
     }
     router.back();
+  };
+
+  const tocarSpotify = async () => {
+    const tipo = bloco?.tipo ?? 'estudo';
+    const versao = bloco?.versao ?? 'completa';
+    const url = playlistParaBloco(tipo, integracoes.spotify, versao);
+    const recurso = extrairRecursoSpotify(url);
+    if (recurso) {
+      const tocouViaApi = await tocarPlaylistSpotifyApi(recurso.uri);
+      if (tocouViaApi) {
+        setPlayerAtivo(true);
+        return;
+      }
+    }
+    await abrirPlaylistSpotify(tipo, integracoes.spotify, versao);
   };
 
   return (
@@ -115,10 +147,28 @@ export default function FocoScreen() {
         <View style={styles.acoes}>
           <Botao rotulo={rodando ? 'Pausar' : 'Começar'} onPress={() => setRodando((r) => !r)} />
           <Botao
-            rotulo="🎵 Abrir playlist no Spotify"
+            rotulo="🎵 Tocar playlist no Spotify"
             variante="secundario"
-            onPress={() => void abrirPlaylistSpotify(bloco?.tipo ?? 'estudo', integracoes.spotify)}
+            onPress={() => void tocarSpotify()}
           />
+          {playerAtivo ? (
+            <View style={styles.linhaPlayer}>
+              <View style={styles.flex1}>
+                <Botao
+                  rotulo="⏸ Pausar som"
+                  variante="secundario"
+                  onPress={() => void controlarPlayerSpotify('pause')}
+                />
+              </View>
+              <View style={styles.flex1}>
+                <Botao
+                  rotulo="⏭ Próxima"
+                  variante="secundario"
+                  onPress={() => void controlarPlayerSpotify('next')}
+                />
+              </View>
+            </View>
+          ) : null}
           {bloco ? (
             <Botao rotulo="✓ Concluir bloco" variante="secundario" onPress={finalizarBloco} />
           ) : null}
@@ -147,4 +197,5 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   acoes: { gap: Spacing.two },
+  linhaPlayer: { flexDirection: 'row', gap: Spacing.two },
 });
