@@ -364,22 +364,21 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
 }
 
 export async function enviarParaAssistente(mensagem: string): Promise<RespostaAssistente> {
+  const s = useRotina.getState();
+  const contexto = {
+    janelas: s.janelas,
+    treinos: s.treinos,
+    materias: s.materias,
+    preferencias: s.preferencias,
+    diaAtual: s.diaAtual,
+  };
+
   if (supabaseConfigurado) {
     const { data: sessaoData } = await supabase.auth.getSession();
     if (sessaoData.session) {
       try {
-        const s = useRotina.getState();
         const { data, error } = await supabase.functions.invoke('chat-rotina', {
-          body: {
-            mensagem,
-            contexto: {
-              janelas: s.janelas,
-              treinos: s.treinos,
-              materias: s.materias,
-              preferencias: s.preferencias,
-              diaAtual: s.diaAtual,
-            },
-          },
+          body: { mensagem, contexto },
         });
         if (!error && data && Array.isArray(data.acoes)) {
           return {
@@ -389,8 +388,18 @@ export async function enviarParaAssistente(mensagem: string): Promise<RespostaAs
           };
         }
       } catch {
-        // Cai para o interpretador local se a Edge Function ainda não estiver publicada
+        // Cai para chave direta ou interpretador local
       }
+    }
+  }
+
+  const geminiKeyLocal = (process.env.EXPO_PUBLIC_GEMINI_API_KEY ?? '').trim();
+  if (geminiKeyLocal) {
+    try {
+      const { chamarGeminiDireto } = await import('@/lib/geminiChat');
+      return await chamarGeminiDireto(geminiKeyLocal, mensagem, contexto);
+    } catch {
+      // Cai para o interpretador local se houver erro de rede/chave
     }
   }
 
