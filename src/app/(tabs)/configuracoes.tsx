@@ -231,12 +231,12 @@ export default function ConfiguracoesScreen() {
       <GrupoLista titulo="Integrações e lembretes">
         <LinhaGrupo
           icone="musical-notes-outline"
-          titulo="Spotify, Moodle e E-mail"
+          titulo="Moodle, Classroom, Spotify e E-mail"
           subtitulo={
             spotifyConectado
               ? 'Spotify conectado'
-              : integracoes.moodleIcalUrl
-                ? 'Moodle configurado'
+              : integracoes.moodleIcalUrl || integracoes.classroomIcalUrl
+                ? 'Moodle / Classroom configurado'
                 : 'Configurar integrações'
           }
           onPress={() => router.push('/integracoes')}

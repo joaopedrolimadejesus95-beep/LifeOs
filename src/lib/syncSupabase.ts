@@ -13,6 +13,7 @@ export type DadosNuvem = {
   eventosXp: EventoXpLocal[];
   diaAtual: Dia | null;
   moodleIcalUrl?: string;
+  classroomIcalUrl?: string;
   spotify?: ConfigSpotify;
   playlistsGeradas?: PlaylistGerada[];
   emailResumo?: {
@@ -31,6 +32,7 @@ export type ParamsSyncNuvem = {
   eventosXp: EventoXpLocal[];
   diaAtual: Dia | null;
   moodleIcalUrl: string;
+  classroomIcalUrl?: string;
   spotify: ConfigSpotify;
   playlistsGeradas: PlaylistGerada[];
   emailResumo: { ativo: boolean; horario: string; semanalDomingo: boolean };
@@ -171,12 +173,18 @@ export async function carregarRotinaNuvem(
     }
 
     let moodleIcalUrl: string | undefined;
+    let classroomIcalUrl: string | undefined;
     let spotify: ConfigSpotify | undefined;
     let playlistsGeradas: PlaylistGerada[] | undefined;
     for (const row of (intRes.data ?? []) as { provedor: string; config?: Record<string, unknown> }[]) {
       const cfg = row.config ?? {};
-      if (row.provedor === 'moodle' && typeof cfg.moodleIcalUrl === 'string') {
-        moodleIcalUrl = cfg.moodleIcalUrl;
+      if (row.provedor === 'moodle') {
+        if (typeof cfg.moodleIcalUrl === 'string') {
+          moodleIcalUrl = cfg.moodleIcalUrl;
+        }
+        if (typeof cfg.classroomIcalUrl === 'string') {
+          classroomIcalUrl = cfg.classroomIcalUrl;
+        }
       }
       if (row.provedor === 'spotify') {
         if (typeof cfg.playlistEstudo === 'string' && typeof cfg.playlistTreino === 'string') {
@@ -202,6 +210,7 @@ export async function carregarRotinaNuvem(
       eventosXp,
       diaAtual,
       moodleIcalUrl,
+      classroomIcalUrl,
       spotify,
       playlistsGeradas,
       emailResumo: perfRes.data
@@ -376,7 +385,10 @@ export async function sincronizarRotinaNuvem(
         {
           usuario_id: uid,
           provedor: 'moodle',
-          config: { moodleIcalUrl: params.moodleIcalUrl },
+          config: {
+            moodleIcalUrl: params.moodleIcalUrl,
+            classroomIcalUrl: params.classroomIcalUrl ?? '',
+          },
           ultima_sync: new Date().toISOString(),
         },
         {

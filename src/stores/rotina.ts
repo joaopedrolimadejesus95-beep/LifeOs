@@ -32,6 +32,7 @@ function chaveUsuario(usuarioId: string): string {
 
 export type ConfigIntegracoes = {
   moodleIcalUrl: string;
+  classroomIcalUrl?: string;
   spotify: ConfigSpotify;
   emailResumo: {
     ativo: boolean;
@@ -130,6 +131,7 @@ async function lerPersistido(usuarioId: string): Promise<DadosPersistidos | null
 
 const INTEGRACOES_PADRAO: ConfigIntegracoes = {
   moodleIcalUrl: '',
+  classroomIcalUrl: '',
   spotify: SPOTIFY_PADRAO,
   emailResumo: {
     ativo: true,
@@ -243,6 +245,7 @@ export const useRotina = create<EstadoRotina>((set, get) => {
           eventosXp: proximo.eventosXp,
           diaAtual: proximo.diaAtual,
           moodleIcalUrl: proximo.integracoes.moodleIcalUrl,
+          classroomIcalUrl: proximo.integracoes.classroomIcalUrl ?? '',
           spotify: proximo.integracoes.spotify,
           playlistsGeradas: proximo.playlistsGeradas ?? [],
           emailResumo: proximo.integracoes.emailResumo,
@@ -320,6 +323,8 @@ export const useRotina = create<EstadoRotina>((set, get) => {
             integracoes: {
               ...atual.integracoes,
               moodleIcalUrl: nuvem.moodleIcalUrl ?? atual.integracoes.moodleIcalUrl,
+              classroomIcalUrl:
+                nuvem.classroomIcalUrl ?? atual.integracoes.classroomIcalUrl ?? '',
               spotify: nuvem.spotify
                 ? { ...atual.integracoes.spotify, ...nuvem.spotify }
                 : atual.integracoes.spotify,

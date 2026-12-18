@@ -484,16 +484,24 @@ export default function SemanaScreen() {
               ))}
             </GrupoLista>
           )}
-          <Botao
-            icone="add-outline"
-            rotulo="Nova entrega"
-            onPress={() => {
-              setErroModal(null);
-              setTituloEntrega('');
-              setDiasPrazo('1');
-              setModalAberto('entregas');
-            }}
-          />
+          <View style={{ gap: Spacing.two }}>
+            <Botao
+              icone="add-outline"
+              rotulo="Nova entrega"
+              onPress={() => {
+                setErroModal(null);
+                setTituloEntrega('');
+                setDiasPrazo('1');
+                setModalAberto('entregas');
+              }}
+            />
+            <Botao
+              icone="school-outline"
+              rotulo="Importar do Moodle ou Classroom"
+              variante="secundario"
+              onPress={() => router.push('/integracoes')}
+            />
+          </View>
         </>
       ) : null}
 

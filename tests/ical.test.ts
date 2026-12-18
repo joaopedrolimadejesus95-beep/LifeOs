@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { importarIcalPorUrl, parsearIcal, validarUrlIcalSegura } from '@/lib/ical';
+import {
+  detectarUrlMoodleExportacao,
+  ehErroBloqueioNavegador,
+  importarIcalPorUrl,
+  parsearIcal,
+  validarUrlIcalSegura,
+} from '@/lib/ical';
 
 describe('ical.ts', () => {
   it('faz parse de eventos válidos incluindo linhas dobradas e parâmetros', () => {
@@ -105,5 +111,27 @@ describe('ical.ts', () => {
     } finally {
       globalThis.fetch = fetchOriginal;
     }
+  });
+
+  it('normaliza webcal:// e detecta página de exportação do Moodle', () => {
+    assert.equal(
+      validarUrlIcalSegura('webcal://calendar.google.com/calendar/ical/abc/basic.ics'),
+      'https://calendar.google.com/calendar/ical/abc/basic.ics'
+    );
+    assert.equal(
+      detectarUrlMoodleExportacao('https://ead.faculdade.edu.br/my/'),
+      'https://ead.faculdade.edu.br/calendar/export.php'
+    );
+    assert.equal(
+      detectarUrlMoodleExportacao('https://campus.edu.br/moodle/course/view.php?id=10'),
+      'https://campus.edu.br/moodle/calendar/export.php'
+    );
+    assert.equal(
+      detectarUrlMoodleExportacao('https://ead.faculdade.edu.br/calendar/export_execute.php?userid=1'),
+      null
+    );
+    assert.equal(detectarUrlMoodleExportacao('https://classroom.google.com/u/0/h'), null);
+    assert.equal(ehErroBloqueioNavegador(new TypeError('Failed to fetch')), true);
+    assert.equal(ehErroBloqueioNavegador(new Error('Link inválido.')), false);
   });
 });

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
 
 import { Botao, Cartao, SegmentedControl, StatusBanner } from '@/components/cartao';
 import { Tela } from '@/components/tela';
@@ -9,7 +9,13 @@ import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { calcularSequencia } from '@/lib/evolucao';
-import { importarIcalPorUrl, parsearIcal } from '@/lib/ical';
+import {
+  detectarUrlMoodleExportacao,
+  ehErroBloqueioNavegador,
+  importarIcalPorUrl,
+  normalizarUrlIcal,
+  parsearIcal,
+} from '@/lib/ical';
 import { formatarJanelaTrabalho } from '@/lib/motor';
 import { abrirPlaylistSpotify, extrairRecursoSpotify } from '@/lib/spotify';
 import {
@@ -26,6 +32,7 @@ import { useRotina } from '@/stores/rotina';
 import { ROTULO_MODO } from '@/types/dominio';
 
 type AbaInt = 'estudos' | 'spotify' | 'email';
+type PlataformaEstudo = 'moodle' | 'classroom';
 
 const ABAS_INT: readonly { id: AbaInt; rotulo: string }[] = [
   { id: 'estudos', rotulo: 'Estudos' },
@@ -33,15 +40,66 @@ const ABAS_INT: readonly { id: AbaInt; rotulo: string }[] = [
   { id: 'email', rotulo: 'E-mail' },
 ];
 
-type FeedbackStatus = { tipo: 'sucesso' | 'erro' | 'info'; texto: string } | null;
+const PLATAFORMAS_ESTUDO: readonly { id: PlataformaEstudo; rotulo: string }[] = [
+  { id: 'moodle', rotulo: 'Moodle' },
+  { id: 'classroom', rotulo: 'Classroom' },
+];
+
+const GUIA_ESTUDO: Record<
+  PlataformaEstudo,
+  {
+    titulo: string;
+    resumo: string;
+    passos: readonly string[];
+    dica?: string;
+    placeholder: string;
+  }
+> = {
+  moodle: {
+    titulo: 'Conectar Moodle',
+    resumo: 'Importa provas, tarefas e prazos direto do calendário da sua faculdade.',
+    passos: [
+      'No Moodle, abra Calendário → Exportar calendário (ou cole o site do seu Moodle abaixo para abrir direto).',
+      'Selecione "Todos os eventos" e o período ("Este mês" ou "60 dias seguintes").',
+      'Toque em "Obter URL do calendário" e cole abaixo — ou clique em "Exportar" para baixar o arquivo .ics.',
+    ],
+    placeholder: 'https://ead.suafaculdade.edu.br/calendar/export_execute.php?...',
+  },
+  classroom: {
+    titulo: 'Conectar Google Classroom',
+    resumo: 'Cada turma do Classroom cria uma agenda no Google Agenda — funciona até em contas @aluno.',
+    passos: [
+      'Toque em "Google Agenda" abaixo com a mesma conta do Classroom.',
+      'No menu à esquerda ("Minhas agendas"), clique na turma do Classroom ou na sua agenda principal.',
+      'Em "Integrar agenda", copie o "Endereço secreto no formato iCal" e cole abaixo.',
+    ],
+    dica: 'Conta escolar bloqueou o link secreto? Na mesma tela do Google Agenda, clique em "Exportar agenda" ou abra o link no navegador para baixar o arquivo .ics.',
+    placeholder: 'https://calendar.google.com/calendar/ical/.../basic.ics',
+  },
+};
+
+type FeedbackStatus = {
+  tipo: 'sucesso' | 'erro' | 'info';
+  texto: string;
+  oferecerDownloadUrl?: string;
+} | null;
 
 export default function IntegracoesScreen() {
   const tema = useTheme();
-  const { integracoes, diaAtual, janelas, eventosXp, atualizarIntegracoes, importarEntregasIcal } =
-    useRotina();
+  const {
+    integracoes,
+    entregas,
+    diaAtual,
+    janelas,
+    eventosXp,
+    atualizarIntegracoes,
+    importarEntregasIcal,
+  } = useRotina();
 
   const [abaInt, setAbaInt] = useState<AbaInt>('estudos');
-  const [icalUrl, setIcalUrl] = useState(integracoes.moodleIcalUrl);
+  const [plataforma, setPlataforma] = useState<PlataformaEstudo>('moodle');
+  const [moodleUrl, setMoodleUrl] = useState(integracoes.moodleIcalUrl);
+  const [classroomUrl, setClassroomUrl] = useState(integracoes.classroomIcalUrl ?? '');
   const [icalTexto, setIcalTexto] = useState('');
   const [mostrarColarIcal, setMostrarColarIcal] = useState(false);
   const [statusIcal, setStatusIcal] = useState<FeedbackStatus>(null);
@@ -77,46 +135,56 @@ export default function IntegracoesScreen() {
     },
   ];
 
-  const sincronizarIcal = async () => {
-    const url = icalUrl.trim();
-    atualizarIntegracoes({ moodleIcalUrl: url });
-    if (!url) {
-      setStatusIcal({ tipo: 'erro', texto: 'Cole o link .ics do seu Moodle ou Google Agenda.' });
-      return;
-    }
-    setImportando(true);
-    setStatusIcal(null);
+  const urlAtiva = plataforma === 'moodle' ? moodleUrl : classroomUrl;
+  const definirUrlAtiva = (valor: string) => {
+    if (plataforma === 'moodle') setMoodleUrl(valor);
+    else setClassroomUrl(valor);
+  };
+  const atalhoExportacaoMoodle =
+    plataforma === 'moodle' ? detectarUrlMoodleExportacao(moodleUrl) : null;
+  const entregasPendentes = entregas.filter((e) => !e.concluida).length;
+
+  const abrirExterno = async (url: string) => {
     try {
-      const eventos = await importarIcalPorUrl(url);
-      const qtd = importarEntregasIcal(eventos);
-      setStatusIcal({
-        tipo: qtd > 0 ? 'sucesso' : 'info',
-        texto:
-          qtd > 0
-            ? `${qtd} entrega(s) futura(s) importada(s) para sua rotina.`
-            : 'Calendário lido, mas não havia entregas futuras novas.',
-      });
-    } catch (e) {
+      await Linking.openURL(url);
+    } catch {
       setStatusIcal({
         tipo: 'erro',
-        texto:
-          e instanceof Error
-            ? `${e.message} Se sua faculdade exigir login nesse link, use "Colar texto .ics".`
-            : 'Não foi possível importar pelo link. Tente colar o conteúdo .ics abaixo.',
+        texto: 'Não foi possível abrir o link externo neste dispositivo.',
       });
-    } finally {
-      setImportando(false);
     }
   };
 
-  const importarTextoColado = () => {
-    const bruto = icalTexto.trim();
-    if (!bruto.includes('BEGIN:VEVENT')) {
+  const colarDaAreaTransferencia = async () => {
+    if (
+      Platform.OS === 'web' &&
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard?.readText
+    ) {
+      try {
+        const texto = await navigator.clipboard.readText();
+        if (texto.trim()) {
+          definirUrlAtiva(texto.trim());
+          setStatusIcal({ tipo: 'info', texto: 'Link colado. Toque em "Sincronizar link".' });
+          return;
+        }
+      } catch {
+        // Navegador negou acesso automático à área de transferência
+      }
+    }
+    setStatusIcal({
+      tipo: 'info',
+      texto: 'Toque no campo do link e use Colar (Ctrl+V / segurar o dedo).',
+    });
+  };
+
+  const importarConteudoIcal = (bruto: string, origem: string) => {
+    if (!bruto.includes('BEGIN:VCALENDAR') && !bruto.includes('BEGIN:VEVENT')) {
       setStatusIcal({
         tipo: 'erro',
-        texto: 'Cole um arquivo .ics válido (ele precisa conter eventos BEGIN:VEVENT).',
+        texto: 'Conteúdo inválido. Precisa ser um arquivo ou texto .ics de calendário.',
       });
-      return;
+      return false;
     }
     const eventos = parsearIcal(bruto);
     const qtd = importarEntregasIcal(eventos);
@@ -124,11 +192,104 @@ export default function IntegracoesScreen() {
       tipo: qtd > 0 ? 'sucesso' : 'info',
       texto:
         qtd > 0
-          ? `${qtd} entrega(s) futura(s) importada(s) do texto colado.`
+          ? `${qtd} entrega(s) futura(s) importada(s) ${origem}.`
           : 'Calendário lido, mas não havia entregas futuras novas.',
     });
-    setIcalTexto('');
-    setMostrarColarIcal(false);
+    return true;
+  };
+
+  const escolherArquivoIcalWeb = () => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      setMostrarColarIcal(true);
+      return;
+    }
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.ics,text/calendar';
+    input.onchange = async () => {
+      const arquivo = input.files?.[0];
+      if (!arquivo) return;
+      try {
+        const conteudo = await arquivo.text();
+        importarConteudoIcal(conteudo, `do arquivo "${arquivo.name}"`);
+      } catch {
+        setStatusIcal({ tipo: 'erro', texto: 'Não foi possível ler este arquivo .ics.' });
+      }
+    };
+    input.click();
+  };
+
+  const sincronizarIcal = async () => {
+    const url = urlAtiva.trim();
+    if (plataforma === 'moodle') {
+      atualizarIntegracoes({ moodleIcalUrl: url });
+    } else {
+      atualizarIntegracoes({ classroomIcalUrl: url });
+    }
+
+    if (!url) {
+      setStatusIcal({
+        tipo: 'erro',
+        texto:
+          plataforma === 'moodle'
+            ? 'Cole o link .ics do Moodle ou envie o arquivo .ics.'
+            : 'Cole o link iCal do Google Agenda ou envie o arquivo .ics.',
+      });
+      return;
+    }
+
+    if (plataforma === 'moodle' && atalhoExportacaoMoodle) {
+      setStatusIcal({
+        tipo: 'info',
+        texto:
+          'Esse parece ser o endereço principal do seu Moodle. Toque em "Abrir exportação do seu Moodle" para copiar o link .ics.',
+      });
+      return;
+    }
+
+    setImportando(true);
+    setStatusIcal(null);
+    try {
+      const eventos = await importarIcalPorUrl(url);
+      const qtd = importarEntregasIcal(eventos);
+      const nomeFonte = plataforma === 'moodle' ? 'do Moodle' : 'do Classroom';
+      setStatusIcal({
+        tipo: qtd > 0 ? 'sucesso' : 'info',
+        texto:
+          qtd > 0
+            ? `${qtd} entrega(s) futura(s) importada(s) ${nomeFonte}.`
+            : 'Calendário lido, mas não havia entregas futuras novas.',
+      });
+    } catch (e) {
+      const urlDownload = normalizarUrlIcal(url);
+      if (ehErroBloqueioNavegador(e)) {
+        setStatusIcal({
+          tipo: 'erro',
+          texto:
+            'O navegador bloqueou a leitura direta deste link (CORS ou login obrigatório). Solução rápida: baixe o arquivo .ics pelo botão abaixo e envie aqui.',
+          oferecerDownloadUrl: urlDownload,
+        });
+      } else {
+        setStatusIcal({
+          tipo: 'erro',
+          texto:
+            e instanceof Error
+              ? `${e.message} Se exigir login, baixe o .ics ou use "Colar texto .ics".`
+              : 'Não foi possível importar pelo link. Tente enviar o arquivo .ics abaixo.',
+          oferecerDownloadUrl: urlDownload.startsWith('https://') ? urlDownload : undefined,
+        });
+      }
+    } finally {
+      setImportando(false);
+    }
+  };
+
+  const importarTextoColado = () => {
+    const ok = importarConteudoIcal(icalTexto.trim(), 'do texto colado');
+    if (ok) {
+      setIcalTexto('');
+      setMostrarColarIcal(false);
+    }
   };
 
   const salvarSpotify = () => {
@@ -290,52 +451,164 @@ export default function IntegracoesScreen() {
       {/* Moodle & Classroom */}
       {abaInt === 'estudos' ? (
         <Cartao>
-          <View style={styles.tituloSecao}>
-            <Ionicons name="school-outline" size={18} color={tema.foco} />
-            <ThemedText type="smallBold">Moodle & Google Classroom (.ics)</ThemedText>
-          </View>
-          <ThemedText type="caption" themeColor="textSecondary">
-            • Moodle: Calendário → Exportar calendário → Obter URL.{'\n'}• Classroom: abra no Google
-            Agenda → Configurações da agenda → Endereço secreto em iCal.
-          </ThemedText>
-          <TextInput
-            value={icalUrl}
-            onChangeText={setIcalUrl}
-            placeholder="https://moodle.../calendar/export_execute.php?..."
-            placeholderTextColor={tema.textSecondary}
-            autoCapitalize="none"
-            style={estiloInput}
-          />
-          <View style={styles.linha}>
-            <View style={styles.flex1}>
-              <Botao
-                rotulo={importando ? 'Importando...' : 'Importar link'}
-                desabilitado={importando}
-                onPress={() => void sincronizarIcal()}
-              />
+          <View style={styles.cabecalhoEstudo}>
+            <View style={styles.tituloSecao}>
+              <Ionicons name="school-outline" size={18} color={tema.foco} />
+              <ThemedText type="smallBold">{GUIA_ESTUDO[plataforma].titulo}</ThemedText>
             </View>
-            <View style={styles.flex1}>
+            <ThemedText type="caption" themeColor="textSecondary">
+              {entregasPendentes} entrega(s) pendente(s)
+            </ThemedText>
+          </View>
+
+          <SegmentedControl
+            opcoes={PLATAFORMAS_ESTUDO}
+            valor={plataforma}
+            aoMudar={(p) => {
+              setPlataforma(p);
+              setStatusIcal(null);
+            }}
+          />
+
+          <ThemedText type="caption" themeColor="textSecondary">
+            {GUIA_ESTUDO[plataforma].resumo}
+          </ThemedText>
+
+          {plataforma === 'classroom' ? (
+            <View style={styles.linha}>
+              <View style={styles.btnCol}>
+                <Botao
+                  icone="calendar-outline"
+                  rotulo="Google Agenda"
+                  variante="secundario"
+                  onPress={() => void abrirExterno('https://calendar.google.com/calendar/u/0/r/settings')}
+                />
+              </View>
+              <View style={styles.btnCol}>
+                <Botao
+                  icone="open-outline"
+                  rotulo="Classroom"
+                  variante="secundario"
+                  onPress={() => void abrirExterno('https://classroom.google.com')}
+                />
+              </View>
+            </View>
+          ) : null}
+
+          <View style={[styles.listaPassos, { borderColor: tema.border, backgroundColor: tema.background }]}>
+            {GUIA_ESTUDO[plataforma].passos.map((textoPasso, idx) => (
+              <View key={textoPasso} style={styles.passoItem}>
+                <View style={[styles.passoNumero, { backgroundColor: tema.backgroundSelected }]}>
+                  <ThemedText type="caption" style={{ color: tema.accentText, fontWeight: '700' }}>
+                    {idx + 1}
+                  </ThemedText>
+                </View>
+                <ThemedText type="caption" style={styles.flex1}>
+                  {textoPasso}
+                </ThemedText>
+              </View>
+            ))}
+            {GUIA_ESTUDO[plataforma].dica ? (
+              <View style={[styles.dicaBox, { borderTopColor: tema.border }]}>
+                <Ionicons name="information-circle-outline" size={16} color={tema.accentText} />
+                <ThemedText type="caption" themeColor="textSecondary" style={styles.flex1}>
+                  {GUIA_ESTUDO[plataforma].dica}
+                </ThemedText>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.campoLinkWrap}>
+            <TextInput
+              value={urlAtiva}
+              onChangeText={definirUrlAtiva}
+              placeholder={GUIA_ESTUDO[plataforma].placeholder}
+              placeholderTextColor={tema.textSecondary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              style={[estiloInput, styles.inputComBotao]}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Colar link"
+              onPress={() => void colarDaAreaTransferencia()}
+              style={[styles.btnColarInline, { borderColor: tema.border, backgroundColor: tema.backgroundSelected }]}>
+              <Ionicons name="clipboard-outline" size={16} color={tema.text} />
+              <ThemedText type="smallBold">Colar</ThemedText>
+            </Pressable>
+          </View>
+
+          {atalhoExportacaoMoodle ? (
+            <Botao
+              icone="open-outline"
+              rotulo="Abrir exportação do seu Moodle"
+              variante="secundario"
+              onPress={() => void abrirExterno(atalhoExportacaoMoodle)}
+            />
+          ) : null}
+
+          <Botao
+            icone="sync-outline"
+            rotulo={
+              importando
+                ? 'Importando...'
+                : plataforma === 'moodle'
+                  ? 'Sincronizar Moodle'
+                  : 'Sincronizar Classroom'
+            }
+            desabilitado={importando}
+            onPress={() => void sincronizarIcal()}
+          />
+
+          <View style={styles.linha}>
+            {Platform.OS === 'web' ? (
+              <View style={styles.btnCol}>
+                <Botao
+                  icone="document-attach-outline"
+                  rotulo="Arquivo .ics"
+                  variante="secundario"
+                  onPress={escolherArquivoIcalWeb}
+                />
+              </View>
+            ) : null}
+            <View style={styles.btnCol}>
               <Botao
-                rotulo={mostrarColarIcal ? 'Fechar' : 'Colar .ics'}
+                icone="code-slash-outline"
+                rotulo={mostrarColarIcal ? 'Fechar texto' : 'Colar .ics'}
                 variante="secundario"
                 onPress={() => setMostrarColarIcal((v) => !v)}
               />
             </View>
           </View>
+
           {mostrarColarIcal ? (
             <View style={styles.blocoSub}>
               <TextInput
                 value={icalTexto}
                 onChangeText={setIcalTexto}
-                placeholder="Cole aqui o conteúdo do arquivo .ics..."
+                placeholder="Abra o arquivo .ics no bloco de notas e cole o conteúdo aqui (BEGIN:VCALENDAR...)"
                 placeholderTextColor={tema.textSecondary}
                 multiline
-                style={[estiloInput, { minHeight: 90, textAlignVertical: 'top' }]}
+                style={[estiloInput, { minHeight: 96, textAlignVertical: 'top' }]}
               />
               <Botao rotulo="Importar texto colado" onPress={importarTextoColado} />
             </View>
           ) : null}
-          {statusIcal ? <StatusBanner tipo={statusIcal.tipo} mensagem={statusIcal.texto} /> : null}
+
+          {statusIcal ? (
+            <View style={styles.blocoSub}>
+              <StatusBanner tipo={statusIcal.tipo} mensagem={statusIcal.texto} />
+              {statusIcal.oferecerDownloadUrl ? (
+                <Botao
+                  icone="download-outline"
+                  rotulo="Baixar arquivo .ics no navegador"
+                  variante="secundario"
+                  onPress={() => void abrirExterno(statusIcal.oferecerDownloadUrl!)}
+                />
+              ) : null}
+            </View>
+          ) : null}
         </Cartao>
       ) : null}
 
@@ -617,6 +890,47 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tituloSecao: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  cabecalhoEstudo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    flexWrap: 'wrap',
+  },
+  listaPassos: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
+    gap: Spacing.two,
+  },
+  passoItem: { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.two },
+  passoNumero: {
+    width: 22,
+    height: 22,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  dicaBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.two,
+    borderTopWidth: 1,
+    paddingTop: Spacing.two,
+    marginTop: 2,
+  },
+  campoLinkWrap: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  inputComBotao: { flex: 1 },
+  btnColarInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: Spacing.md,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+  },
   input: {
     borderWidth: 1,
     borderRadius: Radius.md,

@@ -81,10 +81,47 @@ export function parsearIcal(conteudo: string): EventoIcal[] {
 
 const MAX_ICAL_CHARS = 2_000_000; // ~2 MB
 
+export function normalizarUrlIcal(rawUrl: string): string {
+  const limpa = rawUrl.trim();
+  if (/^webcal:\/\//i.test(limpa)) {
+    return `https://${limpa.slice('webcal://'.length)}`;
+  }
+  return limpa;
+}
+
+/**
+ * Quando o usuário cola apenas a URL inicial do Moodle (ex.: https://ead.faculdade.edu.br/my/),
+ * retorna a página direta de exportação do calendário para abrir em 1 toque.
+ */
+export function detectarUrlMoodleExportacao(rawUrl: string): string | null {
+  try {
+    const segura = validarUrlIcalSegura(rawUrl);
+    const parsed = new URL(segura);
+    const lower = segura.toLowerCase();
+    if (
+      lower.includes('export_execute.php') ||
+      lower.includes('.ics') ||
+      lower.includes('calendar/ical') ||
+      parsed.hostname.toLowerCase().includes('google.com')
+    ) {
+      return null;
+    }
+    const baseSubdir = parsed.pathname.match(/^(\/moodle)(?:\/|$)/i)?.[1] ?? '';
+    return `${parsed.origin}${baseSubdir}/calendar/export.php`;
+  } catch {
+    return null;
+  }
+}
+
+export function ehErroBloqueioNavegador(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return /failed to fetch|networkerror|load failed|cors/i.test(err.message);
+}
+
 export function validarUrlIcalSegura(rawUrl: string): string {
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(normalizarUrlIcal(rawUrl));
   } catch {
     throw new Error('Link inválido.');
   }
