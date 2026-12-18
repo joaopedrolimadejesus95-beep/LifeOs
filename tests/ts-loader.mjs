@@ -66,7 +66,30 @@ export const Linking = {
 };
 `;
 
+const MOCK_ASYNC_STORAGE = `
+const store = new Map();
+export default {
+  getItem: async (k) => store.get(k) ?? null,
+  setItem: async (k, v) => { store.set(k, v); },
+  removeItem: async (k) => { store.delete(k); },
+};
+`;
+
+const MOCK_CRYPTO = `
+import { createHash } from 'node:crypto';
+export const CryptoDigestAlgorithm = { SHA256: 'sha256' };
+export async function digestStringAsync(_alg, valor) {
+  return createHash('sha256').update(valor).digest('hex');
+}
+`;
+
 export async function resolve(specifier, context, nextResolve) {
+  if (specifier === '@react-native-async-storage/async-storage') {
+    return { url: 'ritmo-mock:///async-storage', shortCircuit: true };
+  }
+  if (specifier === 'expo-crypto') {
+    return { url: 'ritmo-mock:///expo-crypto', shortCircuit: true };
+  }
   if (specifier === 'react-native') {
     return { url: 'ritmo-mock:///react-native', shortCircuit: true };
   }
@@ -92,6 +115,12 @@ export async function resolve(specifier, context, nextResolve) {
 }
 
 export async function load(url, context, nextLoad) {
+  if (url === 'ritmo-mock:///async-storage') {
+    return { format: 'module', shortCircuit: true, source: MOCK_ASYNC_STORAGE };
+  }
+  if (url === 'ritmo-mock:///expo-crypto') {
+    return { format: 'module', shortCircuit: true, source: MOCK_CRYPTO };
+  }
   if (url === 'ritmo-mock:///react-native') {
     return { format: 'module', shortCircuit: true, source: MOCK_RN };
   }
