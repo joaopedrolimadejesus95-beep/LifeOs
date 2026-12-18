@@ -81,11 +81,11 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
 
   // 1. Trabalho (ex.: "trabalho das 8h às 17h", "levo 40 min", "terça e quinta pesados")
   const matchTrabalho = lower.match(
-    /(?:trabalh\w*|expediente)[^0-9]*(\d{1,2})(?:h|:(\d{2}))?\s*(?:às|as|a|-|ate|até)\s*(\d{1,2})(?:h|:(\d{2}))?/
+    /(?:trabalh\w*|expediente)[^0-9]*(\d{1,2})(?:h(\d{2})?|:(\d{2}))?\s*(?:às|as|a|-|ate|até)\s*(\d{1,2})(?:h(\d{2})?|:(\d{2}))?/
   );
   if (matchTrabalho) {
-    const inicio = normalizarHora(matchTrabalho[1], matchTrabalho[2]);
-    const fim = normalizarHora(matchTrabalho[3], matchTrabalho[4]);
+    const inicio = normalizarHora(matchTrabalho[1], matchTrabalho[2] ?? matchTrabalho[3]);
+    const fim = normalizarHora(matchTrabalho[4], matchTrabalho[5] ?? matchTrabalho[6]);
     const matchDesl = lower.match(/(\d{1,3})\s*(?:min|minutos).*?(?:volta|tr[âa]nsito|casa|deslocamento)/) ||
       lower.match(/(?:volta|tr[âa]nsito|deslocamento)[^0-9]*(\d{1,3})\s*(?:min|minutos)/);
     const deslocamento_min = matchDesl ? Number(matchDesl[1]) : 30;
@@ -110,14 +110,14 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
   }
 
   // 2. Reorganizar dia por cansaço / atraso (ex.: "hoje saio às 19h30 e tô morto")
-  const matchFimReal = lower.match(/(?:saio|sair|acabo|termino|atras\w*)[^0-9]*(\d{1,2})(?:h|:(\d{2}))/);
+  const matchFimReal = lower.match(/(?:saio|sair|acabo|termino|atras\w*)[^0-9]*(\d{1,2})(?:h(\d{2})?|:(\d{2}))/);
   const cansado = /(morto|cansad|exausto|sem energia|esgotad|puxado|pesado)/i.test(lower);
   const energiaMedia = /(m[ée]dia|mais ou menos|ok|normal)/i.test(lower);
   const energiaAlta = /(animad|energia alta|dispost|bem demais|100%)/i.test(lower);
 
   if (!matchTrabalho && (matchFimReal || cansado || (/hoje/i.test(lower) && (energiaMedia || energiaAlta)))) {
     const energia: NivelEnergia = cansado ? 'baixa' : energiaMedia ? 'media' : 'alta';
-    const fim_real = matchFimReal ? normalizarHora(matchFimReal[1], matchFimReal[2]) : undefined;
+    const fim_real = matchFimReal ? normalizarHora(matchFimReal[1], matchFimReal[2] ?? matchFimReal[3]) : undefined;
     acoes.push({
       tipo: 'reorganizar_dia',
       energia,
@@ -164,7 +164,7 @@ export function interpretarMensagemLocal(mensagem: string): RespostaAssistente {
 
   // 5. Entrega / Prova
   const matchEntrega = texto.match(/(?:prova|trabalho|entrega|lista)\s+(?:de\s+)?([^,.!?]+)/i);
-  if (matchEntrega) {
+  if (matchEntrega && !(matchTrabalho && /^trabalho\b/i.test(matchEntrega[0]))) {
     const titulo = matchEntrega[0].trim();
     const dias_prazo = /amanh[ãa]/i.test(lower)
       ? 1
