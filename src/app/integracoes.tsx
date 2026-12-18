@@ -7,14 +7,18 @@ import { Tela } from '@/components/tela';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { calcularSequencia } from '@/lib/evolucao';
 import { importarIcalPorUrl, parsearIcal } from '@/lib/ical';
+import { formatarJanelaTrabalho } from '@/lib/motor';
 import { abrirPlaylistSpotify } from '@/lib/spotify';
+import { supabase, supabaseConfigurado } from '@/lib/supabase';
 import { useRotina } from '@/stores/rotina';
 import { ROTULO_MODO } from '@/types/dominio';
 
 export default function IntegracoesScreen() {
   const tema = useTheme();
-  const { integracoes, diaAtual, atualizarIntegracoes, importarEntregasIcal } = useRotina();
+  const { integracoes, diaAtual, janelas, eventosXp, atualizarIntegracoes, importarEntregasIcal } =
+    useRotina();
 
   const [icalUrl, setIcalUrl] = useState(integracoes.moodleIcalUrl);
   const [icalTexto, setIcalTexto] = useState('');
@@ -31,6 +35,7 @@ export default function IntegracoesScreen() {
   const [emailAtivo, setEmailAtivo] = useState(integracoes.emailResumo.ativo);
   const [semanalAtivo, setSemanalAtivo] = useState(integracoes.emailResumo.semanalDomingo);
   const [statusEmail, setStatusEmail] = useState<string | null>(null);
+  const [enviandoEmail, setEnviandoEmail] = useState(false);
 
   const estiloInput = [
     styles.input,
@@ -106,6 +111,53 @@ export default function IntegracoesScreen() {
       },
     });
     setStatusEmail('✓ Preferências de resumo por e-mail salvas.');
+  };
+
+  const enviarEmailTeste = async () => {
+    const para = emailDestino.trim();
+    if (!para || !para.includes('@')) {
+      setStatusEmail('Informe um endereço de e-mail válido antes de testar.');
+      return;
+    }
+    if (!supabaseConfigurado) {
+      setStatusEmail(
+        'Modo offline ativo: o envio real acontece após conectar sua conta na nuvem. Veja a prévia abaixo.'
+      );
+      return;
+    }
+
+    setEnviandoEmail(true);
+    setStatusEmail(null);
+    try {
+      const { data: sessao } = await supabase.auth.getSession();
+      if (!sessao.session) {
+        setStatusEmail('Entre com sua conta Google para disparar o e-mail de teste.');
+        return;
+      }
+      const janelaHoje = janelas.find((j) => j.dia_semana === new Date().getDay());
+      const { error } = await supabase.functions.invoke('enviar-resumo-email', {
+        body: {
+          para,
+          tipo: 'diario',
+          modo: ROTULO_MODO[diaAtual?.modo ?? 'padrao'],
+          trabalhoResumo: formatarJanelaTrabalho(janelaHoje),
+          blocos: (diaAtual?.blocos ?? []).map((b) => ({
+            titulo: b.titulo,
+            inicio: b.inicio,
+            duracao_min: b.duracao_min,
+          })),
+          sequenciaDias: calcularSequencia(eventosXp ?? [], diaAtual?.data ?? ''),
+        },
+      });
+      if (error) throw error;
+      setStatusEmail(`✓ E-mail de teste enviado para ${para}.`);
+    } catch {
+      setStatusEmail(
+        'Não foi possível disparar agora. Verifique se o serviço de e-mail na nuvem já foi publicado.'
+      );
+    } finally {
+      setEnviandoEmail(false);
+    }
   };
 
   const blocosHoje = diaAtual?.blocos ?? [];
@@ -259,7 +311,19 @@ export default function IntegracoesScreen() {
             </ThemedText>
           </Pressable>
         </View>
-        <Botao rotulo="Salvar configurações de e-mail" onPress={salvarEmail} />
+        <View style={styles.linha}>
+          <View style={styles.flex1}>
+            <Botao rotulo="Salvar configurações" onPress={salvarEmail} />
+          </View>
+          <View style={styles.flex1}>
+            <Botao
+              rotulo={enviandoEmail ? 'Enviando...' : 'Enviar teste'}
+              variante="secundario"
+              desabilitado={enviandoEmail}
+              onPress={() => void enviarEmailTeste()}
+            />
+          </View>
+        </View>
         {statusEmail ? (
           <ThemedText type="small" themeColor="textSecondary">
             {statusEmail}
