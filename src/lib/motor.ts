@@ -102,21 +102,40 @@ export function gerarBlocosDoDia(params: {
   const limiteBlocos = modo === 'padrao' ? 3 : modo === 'reduzido' ? 2 : 1;
 
   const candidatos: Omit<Bloco, 'inicio'>[] = [];
-  const limite48h = (agora ?? new Date()).getTime() + 48 * 60 * 60 * 1000;
+  const agoraMs = (agora ?? new Date()).getTime();
+  const limite48h = agoraMs + 48 * 60 * 60 * 1000;
+  const limite7d = agoraMs + 7 * 24 * 60 * 60 * 1000;
 
-  // 1. Entregas urgentes (<= 48h)
-  const entregasUrgentes = entregas
-    .filter((e) => !e.concluida && e.prazo && new Date(e.prazo).getTime() <= limite48h)
+  // 1. Entregas urgentes (<= 48h) ou preparo leve pré-prazo (48h .. 7 dias)
+  const pendentesComPrazo = entregas
+    .filter((e) => !e.concluida && e.prazo)
     .sort((a, b) => new Date(a.prazo!).getTime() - new Date(b.prazo!).getTime());
 
-  if (entregasUrgentes.length > 0) {
-    const entrega = entregasUrgentes[0];
+  const entregaUrgente = pendentesComPrazo.find(
+    (e) => new Date(e.prazo!).getTime() <= limite48h
+  );
+  const entregaProxima = !entregaUrgente
+    ? pendentesComPrazo.find((e) => new Date(e.prazo!).getTime() <= limite7d)
+    : undefined;
+
+  if (entregaUrgente) {
     const duracao = modo === 'padrao' ? 45 : modo === 'reduzido' ? 25 : 15;
     candidatos.push({
       id: idLocal('bloco'),
       tipo: 'entrega',
       versao,
-      titulo: entrega.titulo,
+      titulo: entregaUrgente.titulo,
+      duracao_min: duracao,
+      status: 'pendente',
+      nota: null,
+    });
+  } else if (entregaProxima) {
+    const duracao = modo === 'padrao' ? 20 : modo === 'reduzido' ? 15 : 10;
+    candidatos.push({
+      id: idLocal('bloco'),
+      tipo: 'entrega',
+      versao: modo === 'padrao' ? 'express' : versao,
+      titulo: `Preparar: ${entregaProxima.titulo}`,
       duracao_min: duracao,
       status: 'pendente',
       nota: null,

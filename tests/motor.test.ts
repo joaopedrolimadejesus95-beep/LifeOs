@@ -203,6 +203,24 @@ describe('motor.ts', () => {
       assert.equal(sobrevivencia[0].duracao_min, 10);
       assert.match(sobrevivencia[0].titulo, /alongamento \/ micro/);
     });
+
+    it('gera bloco leve de preparo quando há entrega entre 48h e 7 dias', () => {
+      const blocos = gerarBlocosDoDia({
+        data: '2026-12-14',
+        diaSemana: 1,
+        modo: 'padrao',
+        janela,
+        treinos,
+        materias,
+        entregas: [entregas[1]], // Prova distante (72h)
+        agora,
+      });
+
+      assert.equal(blocos[0].tipo, 'entrega');
+      assert.equal(blocos[0].titulo, 'Preparar: Prova distante');
+      assert.equal(blocos[0].duracao_min, 20);
+      assert.equal(blocos[0].versao, 'express');
+    });
   });
 
   describe('formatadores de resumo', () => {
