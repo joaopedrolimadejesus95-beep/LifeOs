@@ -159,15 +159,15 @@ export const useAuth = create<EstadoAuth>((set, get) => ({
     try {
       const codigo = await gerarCodigoEmail(email);
       if (supabaseConfigurado) {
-        try {
-          const { error } = await supabase.functions.invoke('enviar-resumo-email', {
-            body: { para: email.trim().toLowerCase(), tipo: 'codigo', codigo },
-          });
-          if (!error) return { enviado: true };
-        } catch {
-          // Fallback para modo demonstração se Edge Function não estiver publicada
+        const { error } = await supabase.functions.invoke('enviar-resumo-email', {
+          body: { para: email.trim().toLowerCase(), tipo: 'codigo', codigo },
+        });
+        if (error) {
+          throw new Error('Não foi possível enviar o código por e-mail. Tente novamente.');
         }
+        return { enviado: true };
       }
+      // Modo demonstração (sem nuvem configurada)
       return { enviado: true, codigoDemo: codigo };
     } catch (e) {
       set({ erro: e instanceof Error ? e.message : 'Não foi possível enviar o código.' });

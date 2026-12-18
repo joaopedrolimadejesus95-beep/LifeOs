@@ -76,8 +76,11 @@ export default {
 `;
 
 const MOCK_CRYPTO = `
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 export const CryptoDigestAlgorithm = { SHA256: 'sha256' };
+export function getRandomBytes(n) {
+  return new Uint8Array(randomBytes(n));
+}
 export async function digestStringAsync(_alg, valor) {
   return createHash('sha256').update(valor).digest('hex');
 }

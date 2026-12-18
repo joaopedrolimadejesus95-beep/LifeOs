@@ -8,19 +8,31 @@ export type UsuarioLocal = {
   email: string;
   provedor: 'email' | 'google' | 'demo';
   emailVerificado?: boolean;
+  salt?: string;
   senhaHash?: string;
   criadoEm: string;
 };
 
 type CodigoPendente = {
   email: string;
-  codigo: string;
+  codigoHash: string;
+  tentativas: number;
   expiraEm: number;
+};
+
+type ControleTentativas = {
+  tentativas: number;
+  bloqueadoAte: number;
 };
 
 const CHAVE_USUARIOS = 'lifeos_db_usuarios_v1';
 const CHAVE_SESSAO_ATUAL = 'lifeos_db_sessao_v1';
-const CHAVE_CODIGOS = 'lifeos_db_codigos_v1';
+const CHAVE_CODIGOS = 'lifeos_db_codigos_v2';
+const MAX_TENTATIVAS_CODIGO = 5;
+const MAX_TENTATIVAS_SENHA = 5;
+const BLOQUEIO_MS = 60 * 1000;
+
+const tentativasLogin = new Map<string, ControleTentativas>();
 
 async function lerBruto(chave: string): Promise<string | null> {
   try {
@@ -45,10 +57,30 @@ async function gravarBruto(chave: string, valor: string | null): Promise<void> {
   }
 }
 
-export async function hashSenha(senha: string): Promise<string> {
+function bytesParaHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export function gerarSalt(): string {
+  return bytesParaHex(Crypto.getRandomBytes(16));
+}
+
+/** Hash com salt único por usuário e múltiplas iterações de SHA-256 */
+export async function hashSenha(senha: string, salt = 'lifeos_salt_v1'): Promise<string> {
+  let atual = `${salt}:${senha}`;
+  const iteracoes = salt === 'lifeos_salt_v1' ? 1 : 200;
+  for (let i = 0; i < iteracoes; i++) {
+    atual = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, atual);
+  }
+  return atual;
+}
+
+async function hashCodigo(email: string, codigo: string): Promise<string> {
   return Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
-    `lifeos_salt_v1:${senha}`
+    `lifeos_code:${email}:${codigo}`
   );
 }
 
@@ -104,13 +136,15 @@ export async function cadastrarUsuarioLocal(params: {
     throw new Error('Já existe uma conta com este e-mail.');
   }
 
+  const salt = gerarSalt();
   const novo: UsuarioLocal = {
-    id: `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `usr_${Date.now().toString(36)}_${bytesParaHex(Crypto.getRandomBytes(3))}`,
     nome,
     email,
     provedor: 'email',
     emailVerificado: true,
-    senhaHash: await hashSenha(senha),
+    salt,
+    senhaHash: await hashSenha(senha, salt),
     criadoEm: new Date().toISOString(),
   };
 
@@ -119,16 +153,96 @@ export async function cadastrarUsuarioLocal(params: {
   return novo;
 }
 
+export async function entrarUsuarioLocal(params: {
+  email: string;
+  senha: string;
+}): Promise<UsuarioLocal> {
+  const email = params.email.trim().toLowerCase();
+  const agora = Date.now();
+  const controle = tentativasLogin.get(email);
+  if (controle && controle.bloqueadoAte > agora) {
+    throw new Error('Muitas tentativas seguidas. Aguarde 1 minuto e tente novamente.');
+  }
+
+  const usuarios = await listarUsuariosLocais();
+  const usuario = usuarios.find((u) => u.email === email);
+  if (!usuario) throw new Error('Conta não encontrada. Crie uma conta ou entre com Google.');
+  if (usuario.provedor === 'google') {
+    throw new Error('Esta conta foi criada com Google. Use o botão "Continuar com Google".');
+  }
+
+  const hash = await hashSenha(params.senha, usuario.salt ?? 'lifeos_salt_v1');
+  if (usuario.senhaHash !== hash) {
+    const prox = (controle?.tentativas ?? 0) + 1;
+    tentativasLogin.set(email, {
+      tentativas: prox,
+      bloqueadoAte: prox >= MAX_TENTATIVAS_SENHA ? agora + BLOQUEIO_MS : 0,
+    });
+    if (prox >= MAX_TENTATIVAS_SENHA) {
+      throw new Error('Muitas tentativas incorretas. Conta bloqueada por 1 minuto.');
+    }
+    throw new Error('Senha incorreta.');
+  }
+
+  tentativasLogin.delete(email);
+  await definirSessaoLocal(usuario.id);
+  return usuario;
+}
+
+export async function entrarComGoogleDemo(params: {
+  nome: string;
+  email: string;
+}): Promise<UsuarioLocal> {
+  const nome = params.nome.trim() || 'Usuário Google';
+  const email = params.email.trim().toLowerCase();
+  if (!email.includes('@')) throw new Error('Informe um e-mail Google válido.');
+
+  const usuarios = await listarUsuariosLocais();
+  const existente = usuarios.find((u) => u.email === email);
+  if (existente) {
+    // Impede tomada de conta: e-mail cadastrado com senha não pode ser aberto pelo Google Demo
+    if (existente.provedor !== 'google') {
+      throw new Error('Este e-mail já está cadastrado com senha. Entre com e-mail e senha.');
+    }
+    await definirSessaoLocal(existente.id);
+    return existente;
+  }
+
+  const novo: UsuarioLocal = {
+    id: `goog_${Date.now().toString(36)}_${bytesParaHex(Crypto.getRandomBytes(3))}`,
+    nome,
+    email,
+    provedor: 'google',
+    emailVerificado: true,
+    criadoEm: new Date().toISOString(),
+  };
+
+  await salvarUsuariosLocais([...usuarios, novo]);
+  await definirSessaoLocal(novo.id);
+  return novo;
+}
+
+/** Gera código de 6 dígitos com CSPRNG e salva apenas seu hash SHA-256 */
 export async function gerarCodigoEmail(emailBruto: string): Promise<string> {
   const email = emailBruto.trim().toLowerCase();
   if (!email.includes('@') || !email.includes('.')) {
     throw new Error('Informe um e-mail válido.');
   }
-  const codigo = String(Math.floor(100000 + Math.random() * 900000));
+
+  const bytes = Crypto.getRandomBytes(4);
+  const num =
+    ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+  const codigo = String(100000 + (num % 900000));
+
   const bruto = await lerBruto(CHAVE_CODIGOS);
   const lista: CodigoPendente[] = bruto ? (JSON.parse(bruto) as CodigoPendente[]) : [];
   const filtrada = lista.filter((c) => c.email !== email && c.expiraEm > Date.now());
-  filtrada.push({ email, codigo, expiraEm: Date.now() + 10 * 60 * 1000 });
+  filtrada.push({
+    email,
+    codigoHash: await hashCodigo(email, codigo),
+    tentativas: 0,
+    expiraEm: Date.now() + 10 * 60 * 1000,
+  });
   await gravarBruto(CHAVE_CODIGOS, JSON.stringify(filtrada));
   return codigo;
 }
@@ -140,8 +254,32 @@ export async function validarCodigoEmail(emailBruto: string, codigoDigitado: str
   const registro = lista.find((c) => c.email === email);
 
   if (!registro) throw new Error('Nenhum código ativo para este e-mail. Solicite um novo.');
-  if (Date.now() > registro.expiraEm) throw new Error('Código expirado. Solicite um novo.');
-  if (registro.codigo !== codigoDigitado.trim()) throw new Error('Código incorreto.');
+  if (Date.now() > registro.expiraEm) {
+    await gravarBruto(
+      CHAVE_CODIGOS,
+      JSON.stringify(lista.filter((c) => c.email !== email))
+    );
+    throw new Error('Código expirado. Solicite um novo.');
+  }
+
+  const hashDigitado = await hashCodigo(email, codigoDigitado.trim());
+  if (registro.codigoHash !== hashDigitado) {
+    const novasTentativas = registro.tentativas + 1;
+    if (novasTentativas >= MAX_TENTATIVAS_CODIGO) {
+      await gravarBruto(
+        CHAVE_CODIGOS,
+        JSON.stringify(lista.filter((c) => c.email !== email))
+      );
+      throw new Error('Muitas tentativas incorretas. Solicite um novo código.');
+    }
+    await gravarBruto(
+      CHAVE_CODIGOS,
+      JSON.stringify(
+        lista.map((c) => (c.email === email ? { ...c, tentativas: novasTentativas } : c))
+      )
+    );
+    throw new Error('Código incorreto.');
+  }
 
   await gravarBruto(
     CHAVE_CODIGOS,
@@ -171,60 +309,13 @@ export async function entrarOuCriarPorCodigoEmail(params: {
   }
 
   const novo: UsuarioLocal = {
-    id: `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `usr_${Date.now().toString(36)}_${bytesParaHex(Crypto.getRandomBytes(3))}`,
     nome: params.nome?.trim() || email.split('@')[0],
     email,
     provedor: 'email',
     emailVerificado: true,
     criadoEm: new Date().toISOString(),
   };
-  await salvarUsuariosLocais([...usuarios, novo]);
-  await definirSessaoLocal(novo.id);
-  return novo;
-}
-
-export async function entrarUsuarioLocal(params: {
-  email: string;
-  senha: string;
-}): Promise<UsuarioLocal> {
-  const email = params.email.trim().toLowerCase();
-  const usuarios = await listarUsuariosLocais();
-  const usuario = usuarios.find((u) => u.email === email);
-  if (!usuario) throw new Error('Conta não encontrada. Crie uma conta ou entre com Google.');
-  if (usuario.provedor === 'google') {
-    throw new Error('Esta conta foi criada com Google. Use o botão "Continuar com Google".');
-  }
-
-  const hash = await hashSenha(params.senha);
-  if (usuario.senhaHash !== hash) throw new Error('Senha incorreta.');
-
-  await definirSessaoLocal(usuario.id);
-  return usuario;
-}
-
-export async function entrarComGoogleDemo(params: {
-  nome: string;
-  email: string;
-}): Promise<UsuarioLocal> {
-  const nome = params.nome.trim() || 'Usuário Google';
-  const email = params.email.trim().toLowerCase();
-  if (!email.includes('@')) throw new Error('Informe um e-mail Google válido.');
-
-  const usuarios = await listarUsuariosLocais();
-  const existente = usuarios.find((u) => u.email === email);
-  if (existente) {
-    await definirSessaoLocal(existente.id);
-    return existente;
-  }
-
-  const novo: UsuarioLocal = {
-    id: `goog_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
-    nome,
-    email,
-    provedor: 'google',
-    criadoEm: new Date().toISOString(),
-  };
-
   await salvarUsuariosLocais([...usuarios, novo]);
   await definirSessaoLocal(novo.id);
   return novo;
